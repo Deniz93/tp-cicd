@@ -42,7 +42,7 @@ jobs:
 
   image:
     needs: tests # ne démarre que si le job "tests" a réussi
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/variante-vm' # TEMPORAIRE (test du runner)
+    if: github.ref == 'refs/heads/main' # seulement sur la branche principale
     runs-on: ubuntu-24.04
     permissions:
       contents: read # lire le dépôt
@@ -100,7 +100,7 @@ jobs:
     needs: image
     # Uniquement pour un push sur main : jamais pour une pull request, une autre branche,
     # une étiquette ou un lancement manuel. C'est ce qui protège le runner auto-hébergé.
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/variante-vm') # TEMPORAIRE (test du runner)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Le job tourne sur la machine de l'élève (runner auto-hébergé), pas chez GitHub :
     # c'est elle qui joint le serveur, même s'il n'a pas d'adresse publique.
     runs-on: [self-hosted, tp-cicd-vm]
