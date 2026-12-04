@@ -26,5 +26,8 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements-dev.txt
 
+      - name: Vérifier le style (lint)
+        run: ruff check .
+
       - name: Lancer les tests
         run: pytest -v
