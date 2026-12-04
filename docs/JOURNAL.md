@@ -1539,6 +1539,79 @@ redéploiera. Pour l'abandonner pour de bon, il faut aussi annuler le commit
 (`git revert`, comme à l'étape 2). Ici, on la garde : le push du journal qui suit la remet
 en production, ce qui est voulu.
 
+### 6.4 Quand l'application ne répond pas : le job échoue
+
+Le health check doit faire échouer le job si la nouvelle version ne répond pas. Pour le
+montrer, on pousse une erreur que **ni les tests ni le build ne peuvent voir** : dans le
+`Dockerfile`, l'application écoute sur le port 8080 au lieu de 8000.
+
+```diff
+-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
++CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+```
+
+Les tests passent (ils appellent l'API sans ouvrir de port), l'image se construit et se
+publie. Le déploiement remplace le conteneur, puis le health check ne reçoit plus de
+réponse sur le port 8000 : au bout de 15 essais, le script sort en erreur et le job
+`deploy` passe au rouge (captures `20`, `21`).
+
+```
+Déploiement de 69ce2879ff071b2894d7366a01be72a54f71fa7a (version en place : 01ef4d3b08b206c4bec7a59d34d65f9599a02072)
+ÉCHEC : l'application ne répond pas avec le commit attendu (logs sur le serveur : docker logs tp-cicd-api).
+Error: Process completed with exit code 1.
+```
+
+Ce qu'on voit sur le serveur à ce moment-là
+([`sorties/etape6b-serveur-pendant-panne.txt`](sorties/etape6b-serveur-pendant-panne.txt)) :
+
+```bash
+# serveur
+curl -s -m 3 http://127.0.0.1:8000/health; echo "code de sortie de curl : $?"
+sudo docker logs tp-cicd-api 2>&1 | tail -n 4
+journalctl -t tp-cicd-deploy --since "15 min ago" --no-pager | tail -n 6
+```
+
+```
+code de sortie de curl : 52
+INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+... tp-cicd-deploy[...]:  Container tp-cicd-api Recreate
+... tp-cicd-deploy[...]:  Container tp-cicd-api Started
+```
+
+- `curl` sort avec le code 52 (« réponse vide ») : la connexion arrive bien au conteneur,
+  mais personne n'y écoute sur le port 8000.
+- `docker logs` donne la cause : l'application écoute sur 8080.
+- `journalctl -t tp-cicd-deploy` montre les messages de Docker que le script a gardés sur
+  le serveur au lieu de les publier.
+
+**Ce que le job rouge ne fait pas : réparer.** Le script a déjà remplacé le conteneur
+quand il constate l'échec ; l'application est donc **hors service** et le reste tant
+qu'on n'agit pas. Le job rouge sert d'alarme. On remet la dernière version saine avec le
+retour arrière (capture `22`, [`sorties/etape6b-chrono-retour.txt`](sorties/etape6b-chrono-retour.txt)) :
+
+```bash
+# poste (Windows)
+gh workflow run retour-arriere.yml --ref main -f sha=01ef4d3b08b206c4bec7a59d34d65f9599a02072
+```
+
+```
+fin 21:11:56 : /version annonce 01ef4d3b08b206c4bec7a59d34d65f9599a02072 apres 26 s
+```
+
+Puis on corrige `main` pour que le prochain push ne redéploie pas l'erreur :
+
+```bash
+# poste (Windows)
+git revert --no-edit HEAD
+git push                    # le pipeline repart et déploie la version corrigée
+```
+
+Durée de la coupure, d'après les horodatages du serveur : de 21:09:10 (conteneur remplacé)
+à 21:11:56 (retour arrière terminé), soit **2 min 46 s**, dont une bonne partie à faire les
+captures. Une piste d'amélioration, laissée volontairement de côté pour garder le script
+simple : faire revenir automatiquement `deploy.sh` à la version précédente quand le health
+check échoue.
+
 ### Vérifier
 
 | Vérification | Attendu |
@@ -1547,6 +1620,8 @@ en production, ce qui est voulu.
 | Après le retour arrière : `curl .../version` | le SHA précédent |
 | `cat /opt/tp-cicd/.env` | `TAG=` le SHA précédent |
 | `gh run list` | une exécution `retour-arriere` réussie, déclenchée par `workflow_dispatch` |
+| Exécution du commit de l'erreur volontaire | `tests` et `image` verts, `deploy` rouge |
+| Après le second retour arrière puis le `git revert` | `/version` annonce le dernier commit de `main`, `/health` répond |
 
 ### Erreurs rencontrées
 
@@ -1560,4 +1635,6 @@ fois la connexion revenue. Les durées ci-dessus sont celles du second essai.
 | Commit | Message |
 |---|---|
 | `10a9d44` | Étape 6 : modification visible (message de /hello) |
-| le suivant | Étape 6 : journal et captures (redéploie la modification) |
+| `01ef4d3` | Étape 6 : journal et captures (redéploie la modification) |
+| `69ce287` | Étape 6 (bis) : erreur volontaire, l'application écoute sur 8080 au lieu de 8000 |
+| le suivant | Étape 6 (bis) : annulation de l'erreur volontaire (git revert), avec ce journal |
