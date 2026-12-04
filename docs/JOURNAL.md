@@ -9,7 +9,7 @@ utiles, la façon de vérifier, et les erreurs rencontrées avec leur correction
   remplacé par un repère entre chevrons, dans le texte comme sur les captures :
   `<IP_VPS>`, `<port-ssh>`, `<nom-hote>`, `<domaine>`, `<utilisateur>` (compte
   d'administration du serveur), `<identifiant-github>`, `<empreinte>`, `<cle-publique>`,
-  `<IP_TAILNET>` et `<tailnet>` (réseau privé), `<poste-local>`. C'est la seule retouche
+  `<poste-local>`. C'est la seule retouche
   faite aux sorties.
 - **Où tapent les commandes.** Chaque bloc commence par `# serveur` ou `# poste`.
   Le poste utilisé ici est un Windows 11 avec une Debian 13 dans WSL2. Le dépôt est un

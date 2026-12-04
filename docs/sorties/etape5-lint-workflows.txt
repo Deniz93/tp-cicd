@@ -1,0 +1,7 @@
+$ docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color=false; echo "code de sortie d'actionlint (dépôt complet) : $?"
+code de sortie d'actionlint (dépôt complet) : 0
+$ rm -rf /tmp/sans-bloc && mkdir -p /tmp/sans-bloc && cp -r /mnt/c/Temp/claude/c2203cb9e7bfe40f/6e55d9e9-f086-40fd-90d4-34d8455d0906/scratchpad/sans-variable/.github /tmp/sans-bloc/ && git -C /tmp/sans-bloc init -q
+$ docker run --rm -v /tmp/sans-bloc:/repo -w /repo rhysd/actionlint:1.7.7 -color=false; echo "code de sortie d'actionlint (workflows sans le bloc facultatif) : $?"
+code de sortie d'actionlint (workflows sans le bloc facultatif) : 0
+$ docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.10.0 deploy/deploy.sh; echo "code de sortie de shellcheck sur deploy.sh : $?"
+code de sortie de shellcheck sur deploy.sh : 0

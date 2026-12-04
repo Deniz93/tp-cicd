@@ -1,0 +1,13 @@
+$ ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -p <port-ssh> deploy@<IP_VPS> 4101def3c6a806e917c43ca93facf7f54151cb52; echo "code de sortie : $?"
+Déploiement de 4101def3c6a806e917c43ca93facf7f54151cb52 (version en place : 4101def3c6a806e917c43ca93facf7f54151cb52)
+OK : /health répond et /version annonce 4101def3c6a806e917c43ca93facf7f54151cb52 (essai 1)
+code de sortie : 0
+$ ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -p <port-ssh> deploy@<IP_VPS> 'id; cat /etc/passwd'; echo "code de sortie : $?"
+Refus : il faut un SHA de commit (40 caractères hexadécimaux).
+code de sortie : 2
+$ ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -p <port-ssh> deploy@<IP_VPS> '4101def3c6a806e917c43ca93facf7f54151cb52; id'; echo "code de sortie : $?"
+Refus : il faut un SHA de commit (40 caractères hexadécimaux).
+code de sortie : 2
+$ timeout 12 ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -N -L 18001:127.0.0.1:8000 -p <port-ssh> deploy@<IP_VPS> & sleep 6; curl -s -m 4 http://127.0.0.1:18001/version; echo "code de sortie de curl : $?"; wait
+channel 2: open failed: administratively prohibited: open failed
+code de sortie de curl : 56

@@ -7,6 +7,12 @@ on:
 # Par défaut, le jeton du workflow n'a aucun droit : chaque job demande ce qu'il lui faut.
 permissions: {}
 
+# Les exécutions d'une même branche passent l'une après l'autre, dans l'ordre des pushs :
+# un commit ancien ne peut pas être déployé après un plus récent.
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   tests:
     runs-on: ubuntu-24.04
@@ -89,3 +95,63 @@ jobs:
 
       - name: Publier l'image
         run: docker push "$IMAGE:$GITHUB_SHA"
+
+  deploy:
+    needs: image # ne démarre que si l'image a été publiée
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10 # un déploiement bloqué ne retient pas la file indéfiniment
+    permissions: {} # ce job n'a besoin d'aucun droit sur le dépôt
+    concurrency:
+      group: deploiement # un seul déploiement à la fois (partagé avec retour-arriere.yml)
+      cancel-in-progress: false
+    steps:
+      # ---------------------------------------------------------------------------------
+      # BLOC FACULTATIF : accès au serveur par un réseau privé (Tailscale).
+      # Actif seulement si la variable du dépôt UTILISER_TAILSCALE vaut "oui".
+      # Sans cette variable, ces deux étapes sont sautées et le job se connecte
+      # directement au serveur en SSH.
+      - name: Réseau privé - rejoindre
+        if: vars.UTILISER_TAILSCALE == 'oui'
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          log-mode: quiet
+
+      - name: Réseau privé - attendre que le serveur soit joignable
+        if: vars.UTILISER_TAILSCALE == 'oui'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          for _ in $(seq 1 24); do
+            if timeout 5 bash -c "</dev/tcp/$DEPLOY_HOST/$DEPLOY_PORT" 2>/dev/null; then exit 0; fi
+            sleep 5
+          done
+          echo "Serveur injoignable par le réseau privé."; exit 1
+      # FIN DU BLOC FACULTATIF
+      # ---------------------------------------------------------------------------------
+
+      - name: Préparer la clé SSH de déploiement
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+
+      - name: Déployer et vérifier
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+        # Le serveur lance deploy.sh, qui se termine en erreur si l'application ne répond pas :
+        # ssh renvoie alors ce code d'erreur, et le job échoue.
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+            "deploy@$DEPLOY_HOST" "$GITHUB_SHA"
