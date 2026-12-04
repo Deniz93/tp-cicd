@@ -1,0 +1,21 @@
+$ lsb_release -ds
+Ubuntu 24.04.5 LTS
+$ nproc
+6
+$ free -h
+               total        used        free      shared  buff/cache   available
+Mem:            11Gi       3.1Gi       394Mi        26Mi       8.2Gi       8.3Gi
+Swap:             0B          0B          0B
+$ df -h /
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        96G   30G   67G  31% /
+$ docker --version
+Docker version 29.9.2, build a82e528
+$ docker compose version
+Docker Compose version v5.6.1
+$ sudo docker ps
+CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+$ ss -tln | grep ':8000 ' || echo "port 8000 : libre"
+port 8000 : libre
+$ curl -s -o /dev/null -m 3 -w '%{http_code}\n' http://127.0.0.1:8000/ || true
+000

@@ -1,0 +1,3 @@
+# Dépendances nécessaires pour faire tourner l'API (installées dans l'image)
+fastapi==0.165.1
+uvicorn==0.55.0
