@@ -1,0 +1,9 @@
+$ git rev-parse HEAD
+d06b482bafd6b79b855d2ceca65342ca61430ffc
+$ docker build --quiet --build-arg GIT_SHA=$(git rev-parse HEAD) -t tp-cicd:local .
+sha256:6c249b8d6d48ca77e5e90af71fb4b6e630decffe44be54a63b5c7e845578cf55
+$ docker image ls tp-cicd
+IMAGE           ID             DISK USAGE   CONTENT SIZE   EXTRA
+tp-cicd:local   6c249b8d6d48        201MB         48.7MB        
+$ docker run --rm tp-cicd:local id
+uid=10001(appuser) gid=10001(appuser) groups=10001(appuser)

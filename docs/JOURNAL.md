@@ -185,3 +185,177 @@ git remote -v          # origin pointe vers le dépôt GitHub
 ### Erreurs rencontrées
 
 Aucune à cette étape.
+
+---
+
+## Étape 1 — À la main, en local
+
+**But.** Faire soi-même, sur son poste, tout ce que le pipeline fera ensuite tout seul :
+installer, vérifier le style, tester, construire l'image, la lancer, l'interroger. Ce qui ne
+marche pas à la main ne marchera pas dans la CI.
+
+### 1.1 Installer, vérifier, tester
+
+```bash
+# poste, à la racine du dépôt
+python3 -m venv .venv                         # environnement virtuel, dans le dossier du dépôt
+. .venv/bin/activate                          # l'activer pour ce terminal
+pip install --quiet -r requirements-dev.txt   # installer les dépendances (API + outils)
+ruff check .                                  # lint
+pytest -v                                     # tests
+```
+
+Sortie : [`sorties/03-lint-tests-locaux.txt`](sorties/03-lint-tests-locaux.txt) (capture `03`).
+
+```
+$ ruff check .
+All checks passed!
+$ pytest -v
+...
+============================== 6 passed in 2.38s ===============================
+```
+
+### 1.2 Construire l'image
+
+Le `Dockerfile`, ligne par ligne :
+
+| Ligne | Explication |
+|---|---|
+| `FROM python:3.13-slim` | Image de départ : Python 3.13 officiel, variante *slim* (sans compilateurs ni outils inutiles à l'exécution). |
+| `ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1` | Python n'écrit pas de fichiers `.pyc` dans le conteneur, et les logs sortent immédiatement au lieu d'attendre dans un tampon. |
+| `WORKDIR /app` | Dossier de travail dans l'image ; créé s'il n'existe pas. |
+| `COPY requirements.txt .` puis `RUN pip install ...` | On copie **seulement** la liste des dépendances, puis on les installe. Docker met chaque instruction en cache : tant que `requirements.txt` ne change pas, cette couche (la plus longue) n'est pas refaite. `--no-cache-dir` évite de garder les archives téléchargées dans l'image ; `--root-user-action=ignore` retire un avertissement sans objet dans une image. |
+| `COPY app/ app/` | Le code, copié **après** les dépendances : modifier le code ne relance pas `pip install`. |
+| `RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser` | Crée un utilisateur sans privilèges, sans dossier personnel et sans shell. |
+| `USER 10001` | Tout ce qui suit, et le conteneur lui-même, tourne sous cet utilisateur : l'application n'est jamais `root`. |
+| `ARG GIT_SHA=dev` puis `ENV GIT_SHA=${GIT_SHA}` | `ARG` reçoit une valeur au moment du build (`--build-arg`), `ENV` la rend visible de l'application. C'est ce que renvoie `/version`. Placé à la fin : un nouveau SHA ne refait que cette dernière couche. |
+| `EXPOSE 8000` | Documente le port écouté (ne publie rien à lui seul). |
+| `CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]` | Commande lancée au démarrage. `0.0.0.0` : écouter sur toutes les interfaces **du conteneur**, sinon le port publié ne répond pas. |
+
+```bash
+# poste
+git rev-parse HEAD                                                           # SHA du commit courant
+docker build --build-arg GIT_SHA=$(git rev-parse HEAD) -t tp-cicd:local .   # construire
+docker image ls tp-cicd                                                      # taille de l'image
+docker run --rm tp-cicd:local id                                             # sous quel utilisateur tourne-t-elle ?
+```
+
+Sortie : [`sorties/04-build-image.txt`](sorties/04-build-image.txt) (capture `04`, faite
+avec `--quiet` pour tenir sur une image) ; le déroulé complet du build est dans
+[`sorties/etape1-build-complet.txt`](sorties/etape1-build-complet.txt).
+
+```
+$ docker image ls tp-cicd
+IMAGE           ID             DISK USAGE   CONTENT SIZE   EXTRA
+tp-cicd:local   6c249b8d6d48        201MB         48.7MB
+$ docker run --rm tp-cicd:local id
+uid=10001(appuser) gid=10001(appuser) groups=10001(appuser)
+```
+
+### 1.3 Lancer et interroger
+
+```bash
+# poste
+docker run -d --name tp-cicd-local -p 127.0.0.1:8000:8000 tp-cicd:local
+sleep 2
+curl -s http://127.0.0.1:8000/health; echo
+curl -s http://127.0.0.1:8000/version; echo
+curl -s http://127.0.0.1:8000/hello/Ada; echo
+curl -s "http://127.0.0.1:8000/ttc?ht=100&taux=20"; echo
+curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:8000/ttc?ht=-1"
+docker logs tp-cicd-local
+docker rm -f tp-cicd-local       # arrêter et supprimer le conteneur d'essai
+```
+
+- `-d` : en arrière-plan ; `--name` : un nom pour le retrouver.
+- `-p 127.0.0.1:8000:8000` : le port 8000 du conteneur est publié sur le port 8000 de la
+  machine, **uniquement sur `127.0.0.1`**. Sans `127.0.0.1:`, Docker l'ouvrirait sur toutes
+  les interfaces, donc potentiellement sur Internet.
+
+Sortie : [`sorties/05-run-local.txt`](sorties/05-run-local.txt) (capture `05`).
+
+```
+{"status":"ok"}
+{"sha":"d06b482bafd6b79b855d2ceca65342ca61430ffc"}
+{"message":"Bonjour, Ada !"}
+{"ht":100.0,"taux":20.0,"ttc":120.0}
+422
+```
+
+### Vérifier
+
+| Vérification | Attendu |
+|---|---|
+| `ruff check .` | `All checks passed!` |
+| `pytest -v` | `6 passed` |
+| `docker run --rm tp-cicd:local id` | `uid=10001(appuser)` : pas `root` |
+| `curl .../health` | `{"status":"ok"}` |
+| `curl .../version` | le même SHA que `git rev-parse HEAD` |
+| `curl .../ttc?ht=-1` | `422` : la validation refuse un prix négatif |
+
+### Erreurs rencontrées
+
+**1. Les six tests échouent à la toute première installation** (capture `02`,
+[`sorties/02-tests-echec-dependance.txt`](sorties/02-tests-echec-dependance.txt)).
+
+```
+TypeError: get_logger() takes 1 positional argument but 3 positional arguments
+(and 1 keyword-only argument) were given
+.../site-packages/fastapi/telemetry/_asgi.py:332
+```
+
+Le code de l'API n'y est pour rien : l'erreur est **dans** FastAPI. Diagnostic
+([`sorties/etape1-diagnostic-dependances.txt`](sorties/etape1-diagnostic-dependances.txt)) :
+
+```bash
+pip list | grep -iE '^(fastapi|starlette|opentelemetry)'
+grep '^Requires-Dist: opentelemetry-api' .venv/lib/python3.13/site-packages/fastapi-0.165.1.dist-info/METADATA
+```
+
+```
+opentelemetry-api 1.46.0
+Requires-Dist: opentelemetry-api>=1.44.0
+```
+
+FastAPI dépend d'`opentelemetry-api` en version « 1.44.0 ou plus ». `pip` a donc pris la
+plus récente, la 1.46.0, dans laquelle une fonction appelée par FastAPI a changé de
+signature. Le fichier `requirements.txt` ne figeait que les dépendances **directes**
+(`fastapi`, `uvicorn`) : les dépendances **indirectes** restaient libres.
+
+Correction : revenir à la version précédente, vérifier, puis figer **tout** ce qui est
+installé.
+
+```bash
+pip install --quiet opentelemetry-api==1.45.3
+pytest -q          # 6 passed
+pip freeze         # la liste exacte de ce qui est installé, versions comprises
+```
+
+Le résultat de `pip freeze` est recopié dans `requirements.txt` (ce qui sert à l'API) et
+`requirements-dev.txt` (le reste). Leçon pour la suite : une CI n'est reproductible que si
+**toutes** les versions sont figées. Sinon un build peut casser du jour au lendemain sans
+qu'une seule ligne du dépôt ait changé.
+
+**2. Un avertissement de dépréciation dans les tests.**
+
+```
+StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated;
+install `httpx2` instead.
+```
+
+`TestClient` s'appuyait sur `httpx` ; la bibliothèque recommande maintenant son successeur
+`httpx2`. Correction : `httpx2==2.18.0` à la place de `httpx` dans `requirements-dev.txt`.
+Les tests passent sans avertissement.
+
+**3. Deux avertissements pendant le build**
+([`sorties/etape1-build-avertissements.txt`](sorties/etape1-build-avertissements.txt)).
+
+```
+WARNING: Running pip as the 'root' user can result in broken permissions ...
+useradd warning: appuser's uid 10001 is greater than SYS_UID_MAX 999
+```
+
+- Le premier est sans objet dans une image (on y installe forcément en `root`) : ajout de
+  `--root-user-action=ignore`.
+- Le second vient de l'option `--system`, réservée aux numéros d'utilisateur inférieurs à
+  1000 : option retirée, remplacée par `--shell /usr/sbin/nologin`.
