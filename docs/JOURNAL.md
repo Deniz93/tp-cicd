@@ -914,17 +914,22 @@ qu'elle répond.
 
 ### 4.1 Préparer le serveur (une seule fois, en root)
 
-Tout ce qui demande les droits `root` tient dans ce bloc, exécuté une fois par
-l'administrateur du serveur. Il crée le dossier du TP **et** l'utilisateur de déploiement,
+Tout ce qui crée des comptes et des dossiers système tient dans ce bloc, exécuté une fois
+par l'administrateur du serveur ; la suite n'a besoin de `sudo` que pour lancer `docker`. Il crée le dossier du TP **et** l'utilisateur de déploiement,
 dont le groupe sert aux droits du dossier (sa clé SSH ne servira qu'à l'étape 5).
 
 D'abord, sur le poste, une paire de clés **dédiée** au déploiement, générée hors du dépôt :
 
 ```bash
-# poste (Windows)
+# poste
 ssh-keygen -t ed25519 -N "" -C "tp-cicd-deploy" -f ~/.ssh/tp_cicd_deploy
-cat ~/.ssh/tp_cicd_deploy.pub     # la clé PUBLIQUE, à coller dans le bloc ci-dessous
+cat ~/.ssh/tp_cicd_deploy.pub
 ```
+
+`cat` affiche une ligne de trois mots : `ssh-ed25519 AAAA... tp-cicd-deploy`. Dans le bloc
+suivant, `<cle-publique>` désigne **le mot du milieu seulement** (`AAAA...`) : les deux
+autres y sont déjà. Coller la ligne entière donnerait une ligne invalide, que le serveur
+ignorerait sans rien dire.
 
 Puis, sur le serveur :
 
@@ -1100,9 +1105,9 @@ Sorties : [`sorties/etape4-verifications.txt`](sorties/etape4-verifications.txt)
 |---|---|
 | Sous-réseau du réseau `tp-cicd` | `172.28.0.0/24` |
 | `ss -tln \| grep ':8000 '` | écoute sur `127.0.0.1:8000`, pas sur `0.0.0.0` |
-| `curl` par l'adresse publique | aucune réponse (code de sortie 28 : délai dépassé) |
+| `curl` par l'adresse publique | aucune réponse : code 28 (délai dépassé) si un pare-feu jette les paquets, comme ici ; code 7 (connexion refusée) sur un serveur sans pare-feu. Les deux sont bons. |
 | `curl` à travers le tunnel SSH | le SHA déployé |
-| Les autres services du serveur | toujours joignables comme avant (ports 80 et 443 testés avant et après) |
+| Les autres services du serveur | toujours joignables comme avant : ports 80 et 443 testés depuis l'extérieur avant et après le déploiement (`timeout 6 bash -c "</dev/tcp/<IP_VPS>/80"`), ouverts les deux fois |
 
 ### Erreurs rencontrées
 
@@ -1115,8 +1120,11 @@ $ sudo TAG=essai docker compose config --images
 sudo: sorry, you are not allowed to set the following environment variables: TAG
 ```
 
-Par sécurité, `sudo` ne laisse pas passer les variables d'environnement, sauf autorisation
-explicite. Plutôt que d'élargir les droits `sudo`, on a simplifié : `TAG` est écrit dans
+`sudo` n'accepte une variable sur sa ligne de commande que si la règle qui donne le droit
+de lancer la commande l'autorise. Ici, le compte d'administration a le droit de lancer
+`docker` et rien d'autre (règle restreinte, sans `SETENV`) : la variable est refusée. Avec
+un `sudo` complet, comme celui du groupe `sudo` par défaut sous Ubuntu, la même commande
+passerait. Plutôt que d'élargir les droits `sudo`, on a simplifié : `TAG` est écrit dans
 `.env`, à côté de `IMAGE`. Ce fichier devient la référence unique de ce qui tourne sur le
 serveur, et toutes les commandes Compose marchent sans rien préciser.
 
@@ -1130,3 +1138,306 @@ ci-dessus.
 | Commit | Message |
 |---|---|
 | le suivant | Étape 4 : déploiement manuel avec Docker Compose |
+
+---
+
+## Étape 5 — Le déploiement automatique
+
+**But.** Un push sur `main` enchaîne tout seul : tests, construction et publication de
+l'image, puis déploiement sur le serveur par SSH, avec un health check final. Si
+l'application ne répond pas avec la bonne version, le job échoue.
+
+### 5.1 Le script de déploiement, côté serveur : `deploy/deploy.sh`
+
+C'est la commande forcée de la clé de déploiement (étape 4.1) : le pipeline se connecte en
+SSH et envoie seulement le SHA du commit ; le serveur exécute ce script, quoi qu'on lui
+demande.
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+SHA="${SSH_ORIGINAL_COMMAND:-}"
+if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Refus : il faut un SHA de commit (40 caractères hexadécimaux)." >&2
+  exit 2
+fi
+
+cd /opt/tp-cicd
+
+exec 9< .env
+if ! flock --wait 120 9; then
+  echo "ÉCHEC : un autre déploiement est en cours depuis plus de 2 minutes." >&2
+  exit 1
+fi
+
+IMAGE="$(grep '^IMAGE=' .env | cut -d= -f2- || true)"
+ANCIEN="$(grep '^TAG=' .env | cut -d= -f2- || true)"
+...
+if ! TAG="$SHA" docker compose pull --quiet 2>&1 | logger --tag tp-cicd-deploy; then
+  echo "ÉCHEC : image introuvable ou registre injoignable (...)" >&2
+  exit 1
+fi
+
+printf 'IMAGE=%s\nTAG=%s\n' "$IMAGE" "$SHA" > .env
+if ! docker compose up --detach 2>&1 | logger --tag tp-cicd-deploy; then ... fi
+
+for essai in $(seq 1 15); do
+  if curl --fail --silent --max-time 2 http://127.0.0.1:8000/health > /dev/null \
+     && [ "$(curl --fail --silent --max-time 2 http://127.0.0.1:8000/version)" = "{\"sha\":\"$SHA\"}" ]; then
+    echo "OK : /health répond et /version annonce $SHA (essai $essai)"
+    exit 0
+  fi
+  sleep 2
+done
+echo "ÉCHEC : l'application ne répond pas avec le commit attendu (...)" >&2
+exit 1
+```
+
+(Version complète, commentée : [`deploy/deploy.sh`](../deploy/deploy.sh).)
+
+| Élément | Explication |
+|---|---|
+| `set -euo pipefail` | Le script s'arrête à la première commande qui échoue (`-e`), refuse une variable non définie (`-u`), et une suite de commandes reliées par `\|` échoue si l'une d'elles échoue (`pipefail`). |
+| `export LC_ALL=C` | Le client SSH peut transmettre sa langue au serveur ; on impose des règles de caractères prévisibles pour le contrôle qui suit. |
+| `SSH_ORIGINAL_COMMAND` | Avec une commande forcée, ce que le client a demandé n'est pas exécuté : SSH le range dans cette variable. |
+| `[[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]` | On n'accepte que 40 caractères hexadécimaux, rien avant, rien après. Tout le reste (une commande, un point-virgule, un retour à la ligne) est refusé avec le code 2. |
+| `exec 9< .env` puis `flock` | Un verrou : si deux déploiements arrivent en même temps, le second attend que le premier ait fini (2 minutes au plus). |
+| `grep ... \|\| true` | Sans `\|\| true`, un `grep` qui ne trouve rien arrêterait le script sans message (à cause de `set -e`). Le cas « pas de ligne `IMAGE=` » est traité juste après, avec un message clair. |
+| `TAG="$SHA" docker compose pull` | On télécharge l'image demandée **avant** de toucher à quoi que ce soit. Si elle n'existe pas, le script s'arrête et la version en place continue de tourner. `TAG="$SHA"` devant la commande prend le pas sur la valeur du fichier `.env`. |
+| `2>&1 \| logger --tag tp-cicd-deploy` | Les messages de Docker partent dans le journal système du serveur, pas dans la sortie du script. Raison : la sortie du script s'affiche dans les logs du job GitHub, publics, et une erreur réseau de Docker peut contenir l'adresse du serveur. On les relit sur le serveur avec `sudo journalctl -t tp-cicd-deploy`. Grâce à `pipefail`, l'échec de Docker reste détecté. |
+| `printf ... > .env` | On note la nouvelle version, puis `docker compose up` remplace le conteneur. |
+| La boucle `for essai` | Le **health check** : jusqu'à 15 essais espacés de 2 secondes. Il faut que `/health` réponde **et** que `/version` annonce exactement le SHA demandé ; une réponse de l'ancienne version ne compte pas. |
+| `exit 0` / `exit 1` | Le code de sortie du script est renvoyé par SSH au runner GitHub : `1` fait échouer le job. |
+
+Le script est installé sur le serveur, lisible et exécutable par le groupe `deploy`, mais
+modifiable seulement par le compte d'administration :
+
+```bash
+# poste
+scp -P <port-ssh> deploy/deploy.sh <utilisateur>@<IP_VPS>:/opt/tp-cicd/deploy.sh
+# serveur
+chmod 750 /opt/tp-cicd/deploy.sh
+```
+
+### 5.2 Tester la clé bridée avant de la confier au pipeline
+
+Depuis le poste, avec la clé de déploiement (capture `14`,
+[`sorties/14-cle-bridee.txt`](sorties/14-cle-bridee.txt)) :
+
+```bash
+# poste
+ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -p <port-ssh> deploy@<IP_VPS> <sha>; echo "code de sortie : $?"
+ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -p <port-ssh> deploy@<IP_VPS> 'id; cat /etc/passwd'; echo "code de sortie : $?"
+ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -p <port-ssh> deploy@<IP_VPS> '<sha>; id'; echo "code de sortie : $?"
+timeout 12 ssh -n -i ~/.ssh/tp_cicd_deploy -o IdentitiesOnly=yes -N -L 18001:127.0.0.1:8000 -p <port-ssh> deploy@<IP_VPS> &
+sleep 6; curl -s -m 4 http://127.0.0.1:18001/version; echo "code de sortie de curl : $?"; wait
+```
+
+| Test | Résultat |
+|---|---|
+| SHA valide | `OK : /health répond et /version annonce ...`, code 0 |
+| Commande arbitraire (`id; cat /etc/passwd`) | `Refus : il faut un SHA de commit`, code 2 |
+| Injection après un SHA valide (`<sha>; id`) | refusée, code 2 |
+| Redirection de port | `channel 2: open failed: administratively prohibited` |
+
+`-n` empêche `ssh` de lire le clavier (indispensable dans un script) ; `IdentitiesOnly=yes`
+force l'usage de cette clé-là. Ces tests réussissent tous l'authentification : ils ne
+comptent pas comme des échecs pour l'anti-force-brute du serveur.
+
+### 5.3 Les secrets du dépôt
+
+Le job a besoin de quatre informations qui ne doivent pas apparaître dans le dépôt public.
+Elles vont dans **Settings → Secrets and variables → Actions** (capture `17`) :
+
+| Secret | Contenu | Comment l'obtenir |
+|---|---|---|
+| `DEPLOY_SSH_KEY` | la clé **privée** de déploiement | `gh secret set DEPLOY_SSH_KEY < ~/.ssh/tp_cicd_deploy` |
+| `DEPLOY_HOST` | l'adresse du serveur | `gh secret set DEPLOY_HOST`, puis la coller |
+| `DEPLOY_PORT` | le port SSH du serveur | idem |
+| `DEPLOY_KNOWN_HOSTS` | la clé publique **du serveur**, pour que le runner sache qu'il parle au bon serveur | voir ci-dessous |
+
+```bash
+# poste
+ssh-keyscan -p <port-ssh> -t ed25519 <IP_VPS> | grep -v '^#' > /tmp/known_hosts_serveur
+ssh-keygen -F '[<IP_VPS>]:<port-ssh>'     # la même clé que celle déjà connue du poste ?
+gh secret set DEPLOY_KNOWN_HOSTS < /tmp/known_hosts_serveur
+gh secret list                            # les noms seulement, jamais les valeurs
+```
+
+**Pourquoi comparer avec `ssh-keygen -F` ?** `ssh-keyscan` récupère la clé que le serveur
+annonce, sans rien vérifier : si quelqu'un s'intercalait sur le réseau à ce moment-là, on
+enregistrerait **sa** clé. On compare donc avec la clé que le poste connaît déjà depuis ses
+premières connexions. Ici : identiques.
+
+GitHub masque la valeur exacte de chaque secret dans les logs (elle apparaît sous la forme
+`***`). Ce masquage ne vaut que pour la valeur exacte : c'est pourquoi le script, lui,
+n'envoie jamais dans la sortie les messages bruts de Docker.
+
+### 5.4 Le job `deploy`
+
+Ajouté à la suite du job `image` :
+
+```yaml
+  deploy:
+    needs: image # ne démarre que si l'image a été publiée
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10 # un déploiement bloqué ne retient pas la file indéfiniment
+    permissions: {} # ce job n'a besoin d'aucun droit sur le dépôt
+    concurrency:
+      group: deploiement # un seul déploiement à la fois (partagé avec retour-arriere.yml)
+      cancel-in-progress: false
+    steps:
+      - name: Préparer la clé SSH de déploiement
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+
+      - name: Déployer et vérifier
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+            "deploy@$DEPLOY_HOST" "$GITHUB_SHA"
+```
+
+| Ligne | Explication |
+|---|---|
+| `needs: image` | Le déploiement n'a lieu que si les tests **et** la publication de l'image ont réussi. |
+| `timeout-minutes: 10` | Un job bloqué est arrêté au bout de 10 minutes (sinon 6 heures par défaut). |
+| `permissions: {}` | Ce job ne lit même pas le dépôt : il n'en a pas besoin, le serveur a déjà tout. |
+| `concurrency: group: deploiement` | Jamais deux déploiements en même temps ; le second attend la fin du premier. |
+| `env:` puis `"$DEPLOY_SSH_KEY"` | Les secrets passent par des variables d'environnement, jamais écrits directement `${{ ... }}` dans un `run:` : un contenu inattendu serait alors interprété comme du code. |
+| `printf ... \| tr -d '\r'` | Écrit la clé dans un fichier, en retirant les fins de ligne Windows qu'un copier-coller a pu introduire (SSH refuserait la clé). |
+| `chmod 600` | SSH refuse une clé privée lisible par d'autres. |
+| `StrictHostKeyChecking=yes` | Refuser la connexion si le serveur ne présente pas exactement la clé de `known_hosts`. |
+| `BatchMode=yes` | Ne jamais rien demander au clavier : échouer plutôt que d'attendre. |
+| `ServerAliveInterval=15` | Détecte une connexion coupée en cours de route. |
+| `"deploy@$DEPLOY_HOST" "$GITHUB_SHA"` | La seule chose envoyée : le SHA du commit. Le code de sortie de `deploy.sh` devient celui de `ssh`, donc celui de l'étape. |
+
+En tête du fichier, une règle de plus :
+
+```yaml
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: false
+```
+
+Les exécutions d'une même branche passent l'une après l'autre, dans l'ordre des pushs. Sans
+elle, deux pushs rapprochés pourraient se déployer dans le désordre et laisser l'ancien
+commit en production.
+
+> **À propos du bloc facultatif.** Le fichier du dépôt contient, au début du job `deploy`
+> (et de `retour-arriere.yml`), un bloc délimité par des commentaires `BLOC FACULTATIF`.
+> Il est propre à l'infrastructure de l'auteur et ne s'exécute que si une variable du dépôt
+> le demande. Pour vous, ces étapes sont sautées ; vous pouvez aussi supprimer le bloc.
+>
+> **Ce chemin, sans le bloc, n'a pas été exécuté tel quel** : le serveur de l'auteur n'est
+> pas joignable en SSH depuis Internet. Il a été vérifié autrement :
+> `actionlint` (analyseur de workflows GitHub, qui lance aussi `shellcheck` sur chaque
+> `run:`) passe sans erreur sur les workflows complets **et** sur une copie dont le bloc a
+> été retiré ; les étapes qui restent sont exactement celles qui ont tourné ici, sans
+> modification ([`sorties/etape5-lint-workflows.txt`](sorties/etape5-lint-workflows.txt)).
+>
+> ```bash
+> # poste
+> docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color=false; echo "code : $?"
+> docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.10.0 deploy/deploy.sh; echo "code : $?"
+> ```
+
+### 5.5 Le retour arrière : `.github/workflows/retour-arriere.yml`
+
+Un second workflow, lancé à la main, qui redéploie une image déjà publiée. Il réutilise les
+mêmes étapes que le job `deploy`, avec deux différences :
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "SHA complet du commit à remettre en service"
+        required: true
+        type: string
+```
+
+- `workflow_dispatch` : pas de déclencheur automatique ; un bouton **Run workflow** apparaît
+  dans l'onglet *Actions*, ou `gh workflow run retour-arriere.yml -f sha=<sha>`.
+- Une première étape vérifie que le texte saisi est bien un SHA de 40 caractères, avant
+  toute connexion. Le serveur le vérifie de nouveau de son côté.
+
+Il partage le groupe `deploiement` avec le pipeline : un retour arrière ne peut pas se
+croiser avec un déploiement. Il sert à l'étape 6.
+
+### 5.6 Résultat
+
+```bash
+# poste (Windows)
+git add -A
+git commit -m "Étape 5 (1/2) : déploiement automatique par SSH"
+git push
+gh run watch
+```
+
+Captures `15` et `16`. Du push à la fin du déploiement : **93 secondes**.
+
+```
+✓ tests in 25s
+✓ image in 35s
+✓ deploy in 14s
+
+Déploiement de 18986c862126f249554ff9d598e2526469fc76de (version en place : 4101def3c6a806e917c43ca93facf7f54151cb52)
+OK : /health répond et /version annonce 18986c862126f249554ff9d598e2526469fc76de (essai 2)
+```
+
+`essai 2` : au premier essai, le nouveau conteneur démarrait encore.
+
+### Vérifier
+
+| Vérification | Attendu |
+|---|---|
+| `gh run view <numéro>` | trois jobs réussis : `tests`, `image`, `deploy` |
+| Sur le serveur : `curl -s 127.0.0.1:8000/version` | le SHA du dernier commit de `main` |
+| Sur le serveur : `grep TAG= /opt/tp-cicd/.env` | le même SHA |
+| Log public du job | aucune adresse, aucun port, aucun nom de serveur |
+
+Le log public a été vérifié en entier (`gh run view <numéro> --log`) : zéro occurrence de
+l'adresse, du port ou du nom du serveur.
+
+### Erreurs rencontrées
+
+**1. Relecture de sécurité avant installation.** Le script et le workflow ont été relus
+avant d'être posés sur le serveur. Corrections apportées :
+
+- les messages bruts de Docker partaient dans les logs publics (une coupure réseau pendant
+  le téléchargement peut faire apparaître l'adresse du serveur) : redirigés vers le journal
+  du serveur (`logger`) ;
+- pas de verrou côté serveur : ajout de `flock` ;
+- pas de limite de durée au job : ajout de `timeout-minutes` ;
+- deux pushs rapprochés pouvaient se déployer dans le désordre : ajout du `concurrency` en
+  tête de fichier ;
+- une clé copiée depuis Windows (fins de ligne `\r`) aurait été refusée : ajout de
+  `tr -d '\r'`.
+
+**2. Un test qui ne se termine pas.** Le premier essai du test de redirection de port
+(5.2) est resté bloqué : `ssh -N` maintient la connexion ouverte indéfiniment, et le refus
+n'intervient qu'au moment où quelque chose passe par le tunnel. Corrigé avec `timeout 12`
+et une requête `curl` à travers le tunnel. Au passage, le tunnel bloqué occupait encore le
+port local 8001 au test suivant (`bind ... Address already in use`) : le processus a été
+arrêté, et le test refait sur un autre port.
+
+### Commits
+
+| Commit | Message |
+|---|---|
+| `18986c8` | Étape 5 (1/2) : déploiement automatique par SSH |
+| le suivant | Étape 5 (2/2) : journal et captures |
