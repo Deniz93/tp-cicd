@@ -1,9 +1,14 @@
 $ git rev-parse HEAD
-d06b482bafd6b79b855d2ceca65342ca61430ffc
+d1745bf55c69b948893e9e03d183b9a282300820
 $ docker build --quiet --build-arg GIT_SHA=$(git rev-parse HEAD) -t tp-cicd:local .
-sha256:6c249b8d6d48ca77e5e90af71fb4b6e630decffe44be54a63b5c7e845578cf55
+sha256:4df390b9ccf011df061d8affedea7262e9802b64410ba32a525c8a05a6fab265
 $ docker image ls tp-cicd
 IMAGE           ID             DISK USAGE   CONTENT SIZE   EXTRA
-tp-cicd:local   6c249b8d6d48        201MB         48.7MB        
+tp-cicd:local   4df390b9ccf0        201MB         48.7MB        
 $ docker run --rm tp-cicd:local id
 uid=10001(appuser) gid=10001(appuser) groups=10001(appuser)
+$ docker run --rm tp-cicd:local ls -a app
+.
+..
+__init__.py
+main.py

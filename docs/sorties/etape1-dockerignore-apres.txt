@@ -1,0 +1,18 @@
+$ ls -a app
+.
+..
+.env
+__init__.py
+main.py
+__pycache__
+$ docker build --quiet -t tp-cicd:essai .
+sha256:9bfd340f5a3fc8c5593bacef0ba2eb95409de4daedbaba6b1325cc2b5f7765f3
+$ docker run --rm tp-cicd:essai ls -a app
+.
+..
+__init__.py
+main.py
+$ rm app/.env
+$ docker image rm tp-cicd:essai
+Untagged: tp-cicd:essai
+Deleted: sha256:9bfd340f5a3fc8c5593bacef0ba2eb95409de4daedbaba6b1325cc2b5f7765f3

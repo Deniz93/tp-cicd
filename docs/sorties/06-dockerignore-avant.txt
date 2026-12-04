@@ -1,0 +1,30 @@
+$ cat .dockerignore
+# Tout ce qui n'a rien à faire dans l'image
+.git
+.github
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+docs
+tests
+deploy
+$ docker run --rm tp-cicd:local ls -a app
+.
+..
+__init__.py
+__pycache__
+main.py
+$ echo "MOT_DE_PASSE=exemple" > app/.env
+$ docker build --quiet -t tp-cicd:essai .
+sha256:9a794630f2bce864b6ad075e7d574a41a1f8ea86501bb2fece9e4cced77589f5
+$ docker run --rm tp-cicd:essai ls -a app
+.
+..
+.env
+__init__.py
+__pycache__
+main.py

@@ -1,10 +1,10 @@
 $ docker run -d --name tp-cicd-local -p 127.0.0.1:8000:8000 tp-cicd:local
-be3b6e079f10d2a4fc5c861dd41cf21c2d847be8152221b60fdd7fcd265d430e
+c1fc72f7ed00c1a9d5c1bdaa9400d50a967bdc73a9c18ec0962fb749746ecac7
 $ sleep 2
 $ curl -s http://127.0.0.1:8000/health; echo
 {"status":"ok"}
 $ curl -s http://127.0.0.1:8000/version; echo
-{"sha":"d06b482bafd6b79b855d2ceca65342ca61430ffc"}
+{"sha":"d1745bf55c69b948893e9e03d183b9a282300820"}
 $ curl -s http://127.0.0.1:8000/hello/Ada; echo
 {"message":"Bonjour, Ada !"}
 $ curl -s "http://127.0.0.1:8000/ttc?ht=100&taux=20"; echo
@@ -16,10 +16,10 @@ INFO:     Started server process [1]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-INFO:     172.17.0.1:41984 - "GET /health HTTP/1.1" 200 OK
-INFO:     172.17.0.1:41994 - "GET /version HTTP/1.1" 200 OK
-INFO:     172.17.0.1:42010 - "GET /hello/Ada HTTP/1.1" 200 OK
-INFO:     172.17.0.1:42026 - "GET /ttc?ht=100&taux=20 HTTP/1.1" 200 OK
-INFO:     172.17.0.1:42036 - "GET /ttc?ht=-1 HTTP/1.1" 422 Unprocessable Content
+INFO:     172.17.0.1:39512 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39514 - "GET /version HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39530 - "GET /hello/Ada HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39544 - "GET /ttc?ht=100&taux=20 HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39554 - "GET /ttc?ht=-1 HTTP/1.1" 422 Unprocessable Content
 $ docker rm -f tp-cicd-local
 tp-cicd-local

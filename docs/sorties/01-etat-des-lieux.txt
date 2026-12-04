@@ -4,7 +4,7 @@ $ nproc
 6
 $ free -h
                total        used        free      shared  buff/cache   available
-Mem:            11Gi       3.1Gi       394Mi        26Mi       8.2Gi       8.3Gi
+Mem:            11Gi       3.2Gi       375Mi        26Mi       8.2Gi       8.2Gi
 Swap:             0B          0B          0B
 $ df -h /
 Filesystem      Size  Used Avail Use% Mounted on
@@ -17,5 +17,6 @@ $ sudo docker ps
 CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
 $ ss -tln | grep ':8000 ' || echo "port 8000 : libre"
 port 8000 : libre
-$ curl -s -o /dev/null -m 3 -w '%{http_code}\n' http://127.0.0.1:8000/ || true
+$ curl -s -o /dev/null -m 3 -w '%{http_code}\n' http://127.0.0.1:8000/; echo "code de sortie de curl : $?"
 000
+code de sortie de curl : 7

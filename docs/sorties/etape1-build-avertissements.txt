@@ -1,0 +1,103 @@
+$ git show 0bbad43:Dockerfile > /tmp/Dockerfile.avant
+$ docker build --no-cache --progress=plain -f /tmp/Dockerfile.avant -t tp-cicd:avant .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile.avant
+#1 transferring dockerfile: 904B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.13-slim
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 433B 0.0s done
+#3 DONE 0.0s
+
+#4 [1/6] FROM docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+#4 resolve docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 0.0s done
+#4 DONE 0.0s
+
+#5 [2/6] WORKDIR /app
+#5 CACHED
+
+#6 [internal] load build context
+#6 transferring context: 1.24kB 0.0s done
+#6 DONE 0.0s
+
+#7 [3/6] COPY requirements.txt .
+#7 DONE 0.0s
+
+#8 [4/6] RUN pip install --no-cache-dir -r requirements.txt
+#8 1.069 Collecting fastapi==0.165.1 (from -r requirements.txt (line 6))
+#8 1.112   Downloading fastapi-0.165.1-py3-none-any.whl.metadata (27 kB)
+#8 1.126 Collecting uvicorn==0.55.0 (from -r requirements.txt (line 7))
+#8 1.132   Downloading uvicorn-0.55.0-py3-none-any.whl.metadata (6.8 kB)
+#8 1.139 Collecting annotated-doc==0.0.7 (from -r requirements.txt (line 10))
+#8 1.143   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+#8 1.149 Collecting annotated-types==0.8.0 (from -r requirements.txt (line 11))
+#8 1.153   Downloading annotated_types-0.8.0-py3-none-any.whl.metadata (15 kB)
+#8 1.162 Collecting anyio==4.16.0 (from -r requirements.txt (line 12))
+#8 1.167   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+#8 1.176 Collecting click==8.5.1 (from -r requirements.txt (line 13))
+#8 1.180   Downloading click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
+#8 1.186 Collecting h11==0.16.0 (from -r requirements.txt (line 14))
+#8 1.190   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+#8 1.197 Collecting idna==3.21 (from -r requirements.txt (line 15))
+#8 1.202   Downloading idna-3.21-py3-none-any.whl.metadata (7.2 kB)
+#8 1.213 Collecting opentelemetry-api==1.45.3 (from -r requirements.txt (line 16))
+#8 1.225   Downloading opentelemetry_api-1.45.3-py3-none-any.whl.metadata (1.4 kB)
+#8 1.275 Collecting pydantic==2.14.4 (from -r requirements.txt (line 17))
+#8 1.279   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+#8 1.590 Collecting pydantic_core==2.50.5 (from -r requirements.txt (line 18))
+#8 1.595   Downloading pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (6.6 kB)
+#8 1.606 Collecting starlette==1.10.0 (from -r requirements.txt (line 19))
+#8 1.611   Downloading starlette-1.10.0-py3-none-any.whl.metadata (6.6 kB)
+#8 1.618 Collecting typing-inspection==0.4.5 (from -r requirements.txt (line 20))
+#8 1.622   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+#8 1.630 Collecting typing_extensions==4.16.0 (from -r requirements.txt (line 21))
+#8 1.634   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+#8 1.649 Downloading fastapi-0.165.1-py3-none-any.whl (159 kB)
+#8 1.656 Downloading uvicorn-0.55.0-py3-none-any.whl (87 kB)
+#8 1.661 Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+#8 1.664 Downloading annotated_types-0.8.0-py3-none-any.whl (13 kB)
+#8 1.668 Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+#8 1.675 Downloading click-8.5.1-py3-none-any.whl (126 kB)
+#8 1.679 Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+#8 1.683 Downloading idna-3.21-py3-none-any.whl (69 kB)
+#8 1.687 Downloading opentelemetry_api-1.45.3-py3-none-any.whl (60 kB)
+#8 1.691 Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+#8 1.701 Downloading pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+#8 1.731    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 79.9 MB/s  0:00:00
+#8 1.736 Downloading starlette-1.10.0-py3-none-any.whl (80 kB)
+#8 1.741 Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+#8 1.745 Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+#8 1.817 Installing collected packages: typing_extensions, idna, h11, click, annotated-types, annotated-doc, uvicorn, typing-inspection, pydantic_core, opentelemetry-api, anyio, starlette, pydantic, fastapi
+#8 2.413 
+#8 2.414 Successfully installed annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 click-8.5.1 fastapi-0.165.1 h11-0.16.0 idna-3.21 opentelemetry-api-1.45.3 pydantic-2.14.4 pydantic_core-2.50.5 starlette-1.10.0 typing-inspection-0.4.5 typing_extensions-4.16.0 uvicorn-0.55.0
+#8 2.415 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+#8 2.415 
+#8 2.415 [notice] A new release of pip is available: 26.2.2 -> 26.3
+#8 2.415 [notice] To update, run: pip install --upgrade pip
+#8 DONE 2.5s
+
+#9 [5/6] COPY app/ app/
+#9 DONE 0.0s
+
+#10 [6/6] RUN useradd --system --uid 10001 --no-create-home appuser
+#10 0.210 useradd warning: appuser's uid 10001 is greater than SYS_UID_MAX 999
+#10 DONE 0.2s
+
+#11 exporting to image
+#11 exporting layers
+#11 exporting layers 0.4s done
+#11 exporting manifest sha256:61cd6c4eb5bdc2324141b2d908b178d0b8633540b7e1727da642c414d7d26816 done
+#11 exporting config sha256:4afde3f7b9a381dd67f4bbfde46f880ad0b3251893a9f0ef75cbb3c1f510b3ad done
+#11 exporting attestation manifest sha256:642dff896c8dfa8e3b46c9ffc9cb5f801681ad09c4cf8f6d4f227574287fc83e done
+#11 exporting manifest list sha256:80699431ba5ed8ff122fa99de1682565ca83c3f200ced9bcf05db947bcdcbbc3 done
+#11 naming to docker.io/library/tp-cicd:avant done
+#11 unpacking to docker.io/library/tp-cicd:avant
+#11 unpacking to docker.io/library/tp-cicd:avant 0.3s done
+#11 DONE 0.8s
+$ docker image rm tp-cicd:avant
+Untagged: tp-cicd:avant
+Deleted: sha256:80699431ba5ed8ff122fa99de1682565ca83c3f200ced9bcf05db947bcdcbbc3
