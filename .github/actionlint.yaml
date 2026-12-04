@@ -1,0 +1,4 @@
+# Étiquettes des runners auto-hébergés, pour que actionlint les reconnaisse.
+self-hosted-runner:
+  labels:
+    - tp-cicd-vm
