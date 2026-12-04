@@ -727,3 +727,179 @@ Aucune erreur imprévue à cette étape : les cinq exécutions ont donné le ré
 | `2cdc9f4` | Étape 2 (4/5) : bug volontaire dans le calcul du TTC |
 | `68a87e2` | Étape 2 (5/5) : correction du bug (git revert) |
 | le suivant | Étape 2 : journal et captures |
+
+---
+
+## Étape 3 — Construire l'image dans le pipeline et la publier sur GHCR
+
+**But.** Après les tests, le pipeline construit l'image, vérifie ce qu'elle contient, puis la
+publie sur GHCR (le registre d'images de GitHub), étiquetée avec le SHA du commit. Une
+image par commit : on saura toujours exactement quel code tourne, et on pourra revenir à
+n'importe quelle version précédente.
+
+### 3.1 Le job `image`
+
+Ajouté à la suite du job `tests` dans `.github/workflows/pipeline.yml` :
+
+```yaml
+  image:
+    needs: tests # ne démarre que si le job "tests" a réussi
+    if: github.ref == 'refs/heads/main' # seulement sur la branche principale
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # lire le dépôt
+      packages: write # publier l'image sur GHCR
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Calculer le nom de l'image
+        # ghcr.io/<propriétaire>/<dépôt>, en minuscules (GHCR refuse les majuscules)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Préparer Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Construire l'image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true # l'image reste sur la machine : on la contrôle avant de la publier
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Contrôler le contenu de l'image
+        run: |
+          echo "--- fichiers de l'application"
+          docker run --rm --user 0 --entrypoint find "$IMAGE:$GITHUB_SHA" /app -type f
+          echo "--- variables d'environnement"
+          docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE:$GITHUB_SHA"
+          echo "--- fichiers sensibles (hors bibliothèques et certificats publics du système)"
+          trouves="$(docker run --rm --user 0 --entrypoint find "$IMAGE:$GITHUB_SHA" / -xdev \
+            \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name 'id_*' \) \
+            -not -path '/usr/*' -not -path '/etc/ssl/*')"
+          if [ -n "$trouves" ]; then echo "$trouves"; exit 1; fi
+          echo "aucun"
+
+      - name: Se connecter à GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publier l'image
+        run: docker push "$IMAGE:$GITHUB_SHA"
+```
+
+Ligne par ligne (ce qui est nouveau par rapport au job `tests`) :
+
+| Ligne | Explication |
+|---|---|
+| `needs: tests` | Enchaînement : ce job attend la réussite de `tests`. Si les tests échouent, aucune image n'est construite. |
+| `if: github.ref == 'refs/heads/main'` | Le job ne tourne que pour la branche `main`. Sur une autre branche, seuls les tests sont lancés. |
+| `packages: write` | Le seul droit supplémentaire : écrire dans le registre de paquets. |
+| `echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"` | `GITHUB_REPOSITORY` vaut `<propriétaire>/<dépôt>` ; `,,` le met en minuscules (obligatoire pour GHCR). Écrire dans le fichier `$GITHUB_ENV` crée une variable disponible dans les étapes suivantes. Le nom n'est écrit en dur nulle part : le workflow marche tel quel dans une copie du dépôt. |
+| `docker/setup-buildx-action` | Active Buildx, le constructeur d'images moderne de Docker, nécessaire au cache ci-dessous. |
+| `docker/build-push-action` | Lance le build. `context: .` : le dossier du dépôt. |
+| `load: true` | L'image construite est chargée dans le Docker de la machine, **sans être publiée**. C'est ce qui permet de la contrôler d'abord. |
+| `tags: ${{ env.IMAGE }}:${{ github.sha }}` | L'étiquette de l'image est le SHA complet du commit. Pas de `latest` : une étiquette qui bouge ne dit pas quel code elle contient. |
+| `build-args: GIT_SHA=${{ github.sha }}` | La même valeur passée au `Dockerfile` : c'est ce que renverra `/version`. |
+| `labels:` | Deux étiquettes standard : le dépôt d'origine (GitHub s'en sert pour rattacher le paquet au dépôt) et le commit. |
+| `cache-from: type=gha` / `cache-to: type=gha,mode=max` | Les couches de l'image sont gardées dans le cache de GitHub Actions d'une exécution à l'autre, comme le cache local de l'étape 1. |
+| `Contrôler le contenu de l'image` | Trois contrôles : la liste des fichiers de `/app`, les variables d'environnement de l'image, et la recherche de fichiers sensibles (`.env*`, `*.pem`, `*.key`, `id_*`) dans toute l'image. S'il y en a un, `exit 1` : le job échoue et **rien n'est publié**. `/usr` et `/etc/ssl` sont exclus de la recherche : ils contiennent les certificats **publics** du système (148 fichiers `.pem`). |
+| `docker/login-action` | Connexion à `ghcr.io` avec le jeton temporaire de l'exécution. Aucun mot de passe à créer ni à stocker. |
+| `docker push "$IMAGE:$GITHUB_SHA"` | La publication, en dernier. |
+
+L'ordre des étapes est le point important : **construire, contrôler, puis seulement publier**.
+
+### 3.2 Résultat
+
+```bash
+# poste (Windows)
+git add -A
+git commit -m "Étape 3 (1/2) : build de l'image, contrôle, publication sur GHCR"
+git push
+gh run watch
+gh run view <numéro>
+gh api user/packages/container/tp-cicd --jq '"paquet=\(.name) visibilite=\(.visibility)"'
+```
+
+Sortie : [`sorties/etape3-image-ci.txt`](sorties/etape3-image-ci.txt) (captures `10`, `11`, `12`).
+
+```
+✓ tests in 21s
+✓ image in 1m16s
+
+--- fichiers de l'application
+/app/app/__init__.py
+/app/app/main.py
+/app/requirements.txt
+...
+--- fichiers sensibles (hors bibliothèques et certificats publics du système)
+aucun
+
+40791350154150cc44f574c9193d3038774f823d: digest: sha256:b29737c8... size: 2198
+paquet=tp-cicd visibilite=public
+```
+
+**À savoir : le paquet est public dès sa création.** Il a été créé par le workflow d'un
+dépôt public, et il en a pris la visibilité, sans aucune action de notre part. Tout ce qui
+est dans l'image est donc lisible par tout le monde dès le premier `docker push`. C'est
+pour cela que le contrôle est placé **avant** la publication, dans le même job, et non
+après coup.
+
+L'action `build-push-action` ajoute d'elle-même à l'exécution un résumé du build et une
+archive `.dockerbuild` (rubrique *Artifacts*).
+
+### 3.3 Vérifier l'image publiée
+
+Depuis le poste, sans s'être connecté à GHCR : si le téléchargement réussit, c'est que
+l'image est bien publique.
+
+```bash
+# poste
+docker pull ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d
+docker run --rm --user 0 --entrypoint find ghcr.io/<identifiant-github>/tp-cicd:4079... /app
+docker history --no-trunc --format '{{.CreatedBy}}' ghcr.io/<identifiant-github>/tp-cicd:4079... | grep -iE 'ARG|ENV|COPY|useradd|pip install'
+docker inspect --format '{{json .Config.Labels}}' ghcr.io/<identifiant-github>/tp-cicd:4079...
+docker run --rm ghcr.io/<identifiant-github>/tp-cicd:4079... id
+```
+
+Sortie : [`sorties/etape3-verification-image-publiee.txt`](sorties/etape3-verification-image-publiee.txt).
+
+- `find /app` : trois fichiers, ceux attendus.
+- `docker history` montre chaque instruction qui a construit l'image, **valeurs des `ARG`
+  comprises**. Ici le seul argument est `GIT_SHA`. C'est la raison pour laquelle on ne passe
+  jamais un secret par `--build-arg` : il resterait lisible dans l'historique de l'image.
+- `id` : `uid=10001(appuser)`.
+
+### Vérifier
+
+| Vérification | Attendu |
+|---|---|
+| `gh run view <numéro>` | deux jobs réussis, `tests` puis `image` |
+| Logs de l'étape `Contrôler le contenu de l'image` | trois fichiers dans `/app`, « aucun » fichier sensible |
+| Page du paquet sur GitHub | une version, étiquetée du SHA du commit |
+| `docker pull` sans connexion | réussit (paquet public) |
+
+### Erreurs rencontrées
+
+Aucune erreur d'exécution : le job a réussi au premier essai. Une **idée fausse** en
+revanche : on s'attendait à un paquet privé par défaut, à rendre public à la main après
+vérification. Il est né public. Sans le contrôle placé avant le `docker push`, une image
+contenant un fichier de secrets aurait été exposée immédiatement.
+
+### Commits
+
+| Commit | Message |
+|---|---|
+| `4079135` | Étape 3 (1/2) : build de l'image, contrôle, publication sur GHCR |
+| le suivant | Étape 3 (2/2) : journal et captures |

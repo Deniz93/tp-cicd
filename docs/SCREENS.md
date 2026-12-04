@@ -16,3 +16,6 @@ journal.
 | 07 | `07-ci-executions.png` | 2 | Onglet *Actions* du dépôt : les cinq exécutions de l'étape 2, dont celle du bug volontaire en rouge, suivie de la correction en vert. | La CI au fil des commits : un échec, puis sa correction. |
 | 08 | `08-ci-echec-resume.png` | 2 | Résumé de l'exécution en échec : statut *Failure*, job `tests` en rouge, annotation « Process completed with exit code 1 ». | L'exécution déclenchée par le commit du bug a échoué. |
 | 09 | `09-ci-echec-detail.png` | 2 | Journal du job : le lint passe, deux tests échouent, avec `assert 2100.0 == 120.0`. | Les tests désignent précisément ce qui est faux. |
+| 10 | `10-pipeline-tests-image.png` | 3 | Résumé d'une exécution réussie : le graphe des deux jobs, `tests` puis `image`, et le début du résumé du build Docker. | Le pipeline enchaîne les tests puis la construction de l'image. |
+| 11 | `11-controle-image.png` | 3 | Journal du job `image`, étape « Contrôler le contenu de l'image » dépliée : les trois fichiers de `/app`, les variables d'environnement, « aucun » fichier sensible. | L'image est contrôlée avant d'être publiée. |
+| 12 | `12-ghcr-paquet.png` | 3 | Page du paquet sur GitHub : marqué *Public*, une version étiquetée du SHA du commit, et la commande `docker pull`. | L'image publiée sur GHCR, étiquetée par le SHA du commit. |

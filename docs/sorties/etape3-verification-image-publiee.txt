@@ -1,0 +1,30 @@
+$ grep -c ghcr.io ~/.docker/config.json 2>/dev/null || echo "aucune connexion à ghcr.io enregistrée : le téléchargement est anonyme"
+aucune connexion à ghcr.io enregistrée : le téléchargement est anonyme
+$ docker pull --quiet ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d
+ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d
+$ docker run --rm --user 0 --entrypoint find ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d /app
+/app
+/app/app
+/app/app/__init__.py
+/app/app/main.py
+/app/requirements.txt
+$ docker run --rm --user 0 --entrypoint find ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d / -xdev \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name 'id_*' \) -not -path '/usr/*' -not -path '/etc/ssl/*' | wc -l
+0
+$ docker history --no-trunc --format '{{.CreatedBy}}' ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d | grep -iE 'ARG|ENV|COPY|useradd|pip install' | cut -c1-150
+ENV GIT_SHA=40791350154150cc44f574c9193d3038774f823d
+ARG GIT_SHA=40791350154150cc44f574c9193d3038774f823d
+COPY app/ app/ # buildkit
+RUN /bin/sh -c pip install --no-cache-dir --root-user-action=ignore -r requirements.txt # buildkit
+COPY requirements.txt . # buildkit
+RUN /bin/sh -c useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser # buildkit
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN /bin/sh -c set -eux;   savedAptMark="$(apt-mark showmanual)";  apt-get update;  apt-get install -y --no-install-recommends   dpkg-dev   g++   gcc 
+ENV PYTHON_SHA256=abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68
+ENV PYTHON_VERSION=3.13.18
+ENV GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305
+ENV LANG=C.UTF-8
+ENV PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+$ docker inspect --format '{{json .Config.Labels}}' ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d
+{"org.opencontainers.image.revision":"40791350154150cc44f574c9193d3038774f823d","org.opencontainers.image.source":"https://github.com/<identifiant-github>/tp-cicd"}
+$ docker run --rm ghcr.io/<identifiant-github>/tp-cicd:40791350154150cc44f574c9193d3038774f823d id
+uid=10001(appuser) gid=10001(appuser) groups=10001(appuser)

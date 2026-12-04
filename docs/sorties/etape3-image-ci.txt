@@ -1,0 +1,60 @@
+$ gh run view 47416407781
+
+✓ main pipeline · 47416407781
+Triggered via push about 2 minutes ago
+
+JOBS
+✓ tests in 21s (ID 145333180595)
+✓ image in 1m16s (ID 145333409380)
+
+ARTIFACTS
+<identifiant-github>~tp-cicd~OT9BKY.dockerbuild
+
+For more information about a job, try: gh run view --job=<job-id>
+View this run on GitHub: https://github.com/<identifiant-github>/tp-cicd/actions/runs/47416407781
+$ gh run view 47416407781 --log | awk -F'\t' '$2 ~ /^Contrôler/ {print $3}' | cut -c30- | sed -n '/endgroup/,$p' | tail -n +2
+--- fichiers de l'application
+/app/app/__init__.py
+/app/app/main.py
+/app/requirements.txt
+--- variables d'environnement
+PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+LANG=C.UTF-8
+GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305
+PYTHON_VERSION=3.13.18
+PYTHON_SHA256=abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68
+PYTHONDONTWRITEBYTECODE=1
+PYTHONUNBUFFERED=1
+GIT_SHA=40791350154150cc44f574c9193d3038774f823d
+
+--- fichiers sensibles (hors bibliothèques et certificats publics du système)
+aucun
+$ gh run view 47416407781 --log | awk -F'\t' '$2 ~ /^Publier/ {print $3}' | cut -c30- | sed -n '/endgroup/,$p' | tail -n +2
+The push refers to repository [ghcr.io/<identifiant-github>/tp-cicd]
+ac1fa835aad6: Preparing
+e900d859994e: Preparing
+0b50b6fae637: Preparing
+caaec73703a1: Preparing
+9992974b4e54: Preparing
+38d5992455ab: Preparing
+4a70c909e606: Preparing
+44c47efe01a1: Preparing
+54ae9782e24f: Preparing
+38d5992455ab: Waiting
+4a70c909e606: Waiting
+44c47efe01a1: Waiting
+54ae9782e24f: Waiting
+caaec73703a1: Pushed
+9992974b4e54: Pushed
+0b50b6fae637: Pushed
+ac1fa835aad6: Pushed
+38d5992455ab: Pushed
+e900d859994e: Pushed
+44c47efe01a1: Pushed
+4a70c909e606: Pushed
+54ae9782e24f: Pushed
+40791350154150cc44f574c9193d3038774f823d: digest: sha256:b29737c89bb26c1f463644d72cabe88e8dc542a3a375b49cd79268cc71f095ae size: 2198
+$ gh api user/packages/container/tp-cicd --jq '"paquet=\(.name) visibilite=\(.visibility)"'
+paquet=tp-cicd visibilite=public
+$ gh api user/packages/container/tp-cicd/versions --jq '.[] | "etiquette=\(.metadata.container.tags | join(","))"'
+etiquette=40791350154150cc44f574c9193d3038774f823d
