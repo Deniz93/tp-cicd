@@ -1,0 +1,30 @@
+$ cd /opt/tp-cicd
+$ ls -la
+total 16
+drwxr-s--- 2 <utilisateur> deploy 4096 Dec  4 20:22 .
+drwxr-xr-x 6 root   root   4096 Dec  4 19:24 ..
+-rw-rw---- 1 <utilisateur> deploy   75 Dec  4 20:22 .env
+-rw-r----- 1 <utilisateur> deploy  727 Dec  4 20:22 compose.yml
+$ cat .env
+IMAGE=ghcr.io/<identifiant-github>/tp-cicd
+TAG=4101def3c6a806e917c43ca93facf7f54151cb52
+$ sudo docker compose pull --quiet
+ Image ghcr.io/<identifiant-github>/tp-cicd:4101def3c6a806e917c43ca93facf7f54151cb52 Pulling 
+ Image ghcr.io/<identifiant-github>/tp-cicd:4101def3c6a806e917c43ca93facf7f54151cb52 Pulled 
+$ sudo docker compose up --detach
+ Network tp-cicd Creating 
+ Network tp-cicd Creating 
+ Network tp-cicd Created 
+ Network tp-cicd Created 
+ Container tp-cicd-api Creating 
+ Container tp-cicd-api Created 
+ Container tp-cicd-api Starting 
+ Container tp-cicd-api Started 
+$ sleep 3
+$ sudo docker compose ps --format 'table {{.Name}}\t{{.Status}}\t{{.Ports}}'
+NAME          STATUS         PORTS
+tp-cicd-api   Up 3 seconds   127.0.0.1:8000->8000/tcp
+$ curl -s http://127.0.0.1:8000/health; echo
+{"status":"ok"}
+$ curl -s http://127.0.0.1:8000/version; echo
+{"sha":"4101def3c6a806e917c43ca93facf7f54151cb52"}

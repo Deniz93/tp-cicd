@@ -1,0 +1,21 @@
+# Déploiement de l'API sur le serveur.
+# IMAGE et TAG (le SHA du commit à faire tourner) viennent du fichier .env posé à côté.
+services:
+  api:
+    image: ${IMAGE}:${TAG}
+    container_name: tp-cicd-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000" # joignable uniquement depuis le serveur lui-même
+    read_only: true # le conteneur ne peut rien écrire sur son système de fichiers
+    cap_drop:
+      - ALL # aucune capacité noyau
+    security_opt:
+      - no-new-privileges:true # pas d'élévation de privilèges possible
+
+networks:
+  default:
+    name: tp-cicd
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24 # choisi pour ne chevaucher aucun réseau déjà présent sur le serveur

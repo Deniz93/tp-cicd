@@ -1,0 +1,6 @@
+$ sudo docker network inspect tp-cicd --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+172.28.0.0/24
+$ ss -tln | grep ':8000 '
+LISTEN 0      4096                                127.0.0.1:8000       0.0.0.0:*          
+$ sudo docker inspect tp-cicd-api --format 'lecture seule={{.HostConfig.ReadonlyRootfs}} capacités retirées={{.HostConfig.CapDrop}} sécurité={{.HostConfig.SecurityOpt}} utilisateur={{.Config.User}} redémarrage={{.HostConfig.RestartPolicy.Name}}'
+lecture seule=true capacités retirées=[ALL] sécurité=[no-new-privileges:true] utilisateur=10001 redémarrage=unless-stopped

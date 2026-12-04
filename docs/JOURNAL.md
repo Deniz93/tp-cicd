@@ -903,3 +903,230 @@ contenant un fichier de secrets aurait été exposée immédiatement.
 |---|---|
 | `4079135` | Étape 3 (1/2) : build de l'image, contrôle, publication sur GHCR |
 | le suivant | Étape 3 (2/2) : journal et captures |
+
+---
+
+## Étape 4 — Déployer à la main sur le serveur
+
+**But.** Faire une première fois, soi-même, ce que le pipeline fera ensuite : poser un
+fichier Compose sur le serveur, récupérer l'image publiée à l'étape 3, la démarrer, vérifier
+qu'elle répond.
+
+### 4.1 Préparer le serveur (une seule fois, en root)
+
+Tout ce qui demande les droits `root` tient dans ce bloc, exécuté une fois par
+l'administrateur du serveur. Il crée le dossier du TP **et** l'utilisateur de déploiement,
+dont le groupe sert aux droits du dossier (sa clé SSH ne servira qu'à l'étape 5).
+
+D'abord, sur le poste, une paire de clés **dédiée** au déploiement, générée hors du dépôt :
+
+```bash
+# poste (Windows)
+ssh-keygen -t ed25519 -N "" -C "tp-cicd-deploy" -f ~/.ssh/tp_cicd_deploy
+cat ~/.ssh/tp_cicd_deploy.pub     # la clé PUBLIQUE, à coller dans le bloc ci-dessous
+```
+
+Puis, sur le serveur :
+
+```bash
+# serveur, avec un compte qui a sudo
+sudo useradd --create-home --shell /bin/bash deploy
+sudo usermod -aG docker deploy
+sudo install -d -o <utilisateur> -g deploy -m 2750 /opt/tp-cicd
+sudo install -d -o deploy -g deploy -m 0700 /home/deploy/.ssh
+echo 'restrict,command="/opt/tp-cicd/deploy.sh" ssh-ed25519 <cle-publique> tp-cicd-deploy' | sudo tee /home/deploy/.ssh/authorized_keys > /dev/null
+sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
+sudo chmod 600 /home/deploy/.ssh/authorized_keys
+id deploy; sudo passwd -S deploy
+```
+
+| Ligne | Explication |
+|---|---|
+| `useradd --create-home --shell /bin/bash deploy` | Un compte dédié au déploiement. Créé ainsi, il n'a **pas de mot de passe** (`passwd -S` affiche `L`, verrouillé) : on ne peut s'y connecter que par clé. |
+| `usermod -aG docker deploy` | Le groupe `docker` permet de lancer Docker sans `sudo`. Voir l'encadré ci-dessous. |
+| `install -d -o <utilisateur> -g deploy -m 2750 /opt/tp-cicd` | Le dossier du TP : il appartient au compte d'administration (qui y écrit), le groupe `deploy` peut seulement lire et entrer, les autres n'ont aucun accès. Le `2` (bit *setgid*) fait hériter le groupe `deploy` aux fichiers créés dedans. |
+| `authorized_keys` | La clé publique autorisée à se connecter en tant que `deploy`, avec deux restrictions placées devant elle (étape 5). |
+
+> **Le groupe `docker` équivaut à `root`.** Qui peut lancer Docker peut monter n'importe
+> quel dossier du serveur dans un conteneur (`docker run -v /:/hote ...`) et donc tout lire
+> et tout modifier. Le compte `deploy` a donc, en théorie, les pleins pouvoirs sur le
+> serveur. Ce qui limite ce risque :
+>
+> 1. Le compte n'a pas de mot de passe : la seule porte d'entrée est sa clé SSH.
+> 2. Cette clé est bridée dans `authorized_keys`. `command="/opt/tp-cicd/deploy.sh"` est une
+>    **commande forcée** : quoi que demande celui qui se connecte, c'est ce script qui
+>    s'exécute, et rien d'autre. `restrict` interdit en plus le terminal interactif, la
+>    redirection de port, l'agent SSH et X11.
+> 3. Le script appartient au compte d'administration ; `deploy` peut l'exécuter, pas le
+>    modifier.
+> 4. Le script n'accepte qu'une chose en entrée : un SHA de commit.
+>
+> Si la clé privée fuit, celui qui la détient peut donc faire une seule chose : redéployer
+> une version déjà publiée de l'application. Une variante plus stricte existe (ne pas
+> mettre `deploy` dans le groupe `docker`, et l'autoriser par `sudoers` à lancer ce seul
+> script) ; elle est plus sûre mais plus longue à mettre en place.
+
+### 4.2 Choisir un sous-réseau qui ne gêne personne
+
+Compose crée un réseau Docker pour l'application. Sur un serveur qui héberge déjà autre
+chose, on choisit sa plage d'adresses au lieu de laisser Docker décider, et on vérifie
+qu'elle ne chevauche rien : ni les réseaux Docker existants, ni les adresses des interfaces
+du serveur, ni les plages réservées par d'autres services (ici `10.42.0.0/16` et
+`10.43.0.0/16`).
+
+```bash
+# serveur
+RESEAUX="10.42.0.0/16 10.43.0.0/16 $(sudo docker network inspect $(sudo docker network ls -q) --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | xargs) $(ip -4 -o addr show | awk '{print $4}' | xargs)"
+echo "$RESEAUX" | wc -w
+python3 -c "import ipaddress as ip, sys; n = ip.ip_network('172.28.0.0/24'); print([r for r in sys.argv[1:] if n.overlaps(ip.ip_network(r, strict=False))] or 'aucun chevauchement')" $RESEAUX
+```
+
+Sortie ([`sorties/etape4-sous-reseau.txt`](sorties/etape4-sous-reseau.txt)) : 23 plages
+comparées, `aucun chevauchement`. On retient `172.28.0.0/24`.
+
+### 4.3 Le fichier `deploy/compose.yml`
+
+```yaml
+services:
+  api:
+    image: ${IMAGE}:${TAG}
+    container_name: tp-cicd-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000" # joignable uniquement depuis le serveur lui-même
+    read_only: true # le conteneur ne peut rien écrire sur son système de fichiers
+    cap_drop:
+      - ALL # aucune capacité noyau
+    security_opt:
+      - no-new-privileges:true # pas d'élévation de privilèges possible
+
+networks:
+  default:
+    name: tp-cicd
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24 # choisi pour ne chevaucher aucun réseau déjà présent sur le serveur
+```
+
+| Ligne | Explication |
+|---|---|
+| `services:` / `api:` | Un seul service, nommé `api`. |
+| `image: ${IMAGE}:${TAG}` | L'image à lancer. Les deux variables viennent du fichier `.env` posé dans le même dossier, que Compose lit tout seul : le nom de l'image, et le SHA du commit à faire tourner. Changer de version, c'est changer `TAG`. |
+| `container_name: tp-cicd-api` | Un nom fixe, pour le retrouver (`docker logs tp-cicd-api`). |
+| `restart: unless-stopped` | Docker relance le conteneur s'il plante ou si le serveur redémarre, sauf si on l'a arrêté exprès. |
+| `ports: "127.0.0.1:8000:8000"` | Comme à l'étape 1 : publié sur `127.0.0.1` seulement. L'application n'est pas joignable depuis Internet. |
+| `read_only: true` | Le système de fichiers du conteneur est en lecture seule : un attaquant qui entrerait dans l'application ne pourrait rien y déposer. |
+| `cap_drop: ALL` | Retire au conteneur toutes les *capacités* du noyau (les morceaux de pouvoir de `root`) ; une API web n'en a besoin d'aucune. |
+| `no-new-privileges:true` | Un processus du conteneur ne peut pas obtenir plus de droits qu'à son lancement. |
+| `networks:` / `default:` | Le réseau créé pour ce fichier : un nom fixe et la plage choisie en 4.2. |
+
+Le dépôt contient aussi `deploy/.env.example`, le modèle du fichier `.env` du serveur. Le
+vrai `.env` n'est pas dans Git : il n'a rien de secret, mais il dépend de chaque serveur.
+
+### 4.4 Copier, lancer
+
+```bash
+# poste
+scp -P <port-ssh> deploy/compose.yml <utilisateur>@<IP_VPS>:/opt/tp-cicd/compose.yml
+```
+
+```bash
+# serveur
+cd /opt/tp-cicd
+printf 'IMAGE=ghcr.io/<identifiant-github>/tp-cicd\nTAG=4101def3c6a806e917c43ca93facf7f54151cb52\n' > .env
+chmod 640 compose.yml      # le groupe deploy peut le lire, pas le modifier
+chmod 660 .env             # le groupe deploy pourra y changer la version (étape 5)
+ls -la
+cat .env
+sudo docker compose pull --quiet     # récupérer l'image
+sudo docker compose up --detach      # créer le réseau et démarrer le conteneur
+sleep 3
+sudo docker compose ps --format 'table {{.Name}}\t{{.Status}}\t{{.Ports}}'
+curl -s http://127.0.0.1:8000/health; echo
+curl -s http://127.0.0.1:8000/version; echo
+```
+
+Sortie : [`sorties/13-cd-manuel.txt`](sorties/13-cd-manuel.txt) (capture `13`).
+
+```
+NAME          STATUS         PORTS
+tp-cicd-api   Up 3 seconds   127.0.0.1:8000->8000/tcp
+{"status":"ok"}
+{"sha":"4101def3c6a806e917c43ca93facf7f54151cb52"}
+```
+
+Le SHA mis dans `.env` est celui du dernier commit de `main`, dont l'image venait d'être
+publiée par le pipeline. `sudo` est nécessaire ici parce que le compte d'administration
+n'est pas dans le groupe `docker`.
+
+### 4.5 Vérifier
+
+```bash
+# serveur
+sudo docker network inspect tp-cicd --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+ss -tln | grep ':8000 '
+sudo docker inspect tp-cicd-api --format 'lecture seule={{.HostConfig.ReadonlyRootfs}} capacités retirées={{.HostConfig.CapDrop}} sécurité={{.HostConfig.SecurityOpt}} utilisateur={{.Config.User}} redémarrage={{.HostConfig.RestartPolicy.Name}}'
+```
+
+```
+172.28.0.0/24
+LISTEN 0      4096      127.0.0.1:8000       0.0.0.0:*
+lecture seule=true capacités retirées=[ALL] sécurité=[no-new-privileges:true] utilisateur=10001 redémarrage=unless-stopped
+```
+
+Depuis le poste : l'application ne doit **pas** répondre par l'adresse publique, et doit
+répondre à travers un tunnel SSH, qui fait arriver le port 8000 du serveur sur le port 8000
+du poste.
+
+```bash
+# poste
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<IP_VPS>:8000/health; echo "code de sortie de curl : $?"
+ssh -N -L 8000:127.0.0.1:8000 -p <port-ssh> <utilisateur>@<IP_VPS> &     # ouvrir le tunnel
+sleep 4
+curl -s http://127.0.0.1:8000/version; echo
+kill $!                                                                  # fermer le tunnel
+```
+
+```
+000
+code de sortie de curl : 28
+{"sha":"4101def3c6a806e917c43ca93facf7f54151cb52"}
+```
+
+Sorties : [`sorties/etape4-verifications.txt`](sorties/etape4-verifications.txt),
+[`sorties/etape4-acces.txt`](sorties/etape4-acces.txt).
+
+| Vérification | Attendu |
+|---|---|
+| Sous-réseau du réseau `tp-cicd` | `172.28.0.0/24` |
+| `ss -tln \| grep ':8000 '` | écoute sur `127.0.0.1:8000`, pas sur `0.0.0.0` |
+| `curl` par l'adresse publique | aucune réponse (code de sortie 28 : délai dépassé) |
+| `curl` à travers le tunnel SSH | le SHA déployé |
+| Les autres services du serveur | toujours joignables comme avant (ports 80 et 443 testés avant et après) |
+
+### Erreurs rencontrées
+
+**1. `sudo` refuse de transmettre une variable à Docker**
+([`sorties/etape4-sudo-variable.txt`](sorties/etape4-sudo-variable.txt)). La première idée
+était de garder `IMAGE` dans `.env` et de donner la version sur la ligne de commande :
+
+```
+$ sudo TAG=essai docker compose config --images
+sudo: sorry, you are not allowed to set the following environment variables: TAG
+```
+
+Par sécurité, `sudo` ne laisse pas passer les variables d'environnement, sauf autorisation
+explicite. Plutôt que d'élargir les droits `sudo`, on a simplifié : `TAG` est écrit dans
+`.env`, à côté de `IMAGE`. Ce fichier devient la référence unique de ce qui tourne sur le
+serveur, et toutes les commandes Compose marchent sans rien préciser.
+
+**2. Un dossier créé pour rien.** Le bloc root réellement lancé créait aussi un
+sous-dossier `/opt/tp-cicd/state`, prévu pour y noter la version déployée. Avec `TAG` dans
+`.env`, il ne servait plus : supprimé (`rmdir /opt/tp-cicd/state`), et retiré du bloc
+ci-dessus.
+
+### Commit
+
+| Commit | Message |
+|---|---|
+| le suivant | Étape 4 : déploiement manuel avec Docker Compose |

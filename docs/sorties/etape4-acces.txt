@@ -1,0 +1,8 @@
+$ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<IP_VPS>:8000/health; echo "code de sortie de curl : $?"
+000
+code de sortie de curl : 28
+$ ssh -i ~/.ssh/<cle-admin> -N -L 8000:127.0.0.1:8000 -p <port-ssh> <utilisateur>@<IP_VPS> &
+$ sleep 4
+$ curl -s http://127.0.0.1:8000/version; echo
+{"sha":"4101def3c6a806e917c43ca93facf7f54151cb52"}
+$ kill $!

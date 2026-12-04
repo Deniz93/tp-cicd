@@ -1,0 +1,5 @@
+$ RESEAUX="10.42.0.0/16 10.43.0.0/16 $(sudo docker network inspect $(sudo docker network ls -q) --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | xargs) $(ip -4 -o addr show | awk '{print $4}' | xargs)"
+$ echo "$RESEAUX" | wc -w
+23
+$ python3 -c "import ipaddress as ip, sys; n = ip.ip_network('172.28.0.0/24'); print([r for r in sys.argv[1:] if n.overlaps(ip.ip_network(r, strict=False))] or 'aucun chevauchement')" $RESEAUX
+aucun chevauchement
