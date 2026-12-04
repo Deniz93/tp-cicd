@@ -5,9 +5,6 @@ from typing import Annotated
 
 from fastapi import FastAPI, Query
 
-# SHA du commit embarqué dans l'image au moment du build (voir Dockerfile).
-GIT_SHA = os.getenv("GIT_SHA", "dev")
-
 app = FastAPI(title="tp-cicd", version="1.0.0")
 
 
@@ -20,7 +17,8 @@ def health() -> dict[str, str]:
 @app.get("/version")
 def version() -> dict[str, str]:
     """Indique quel commit est réellement déployé."""
-    return {"sha": GIT_SHA}
+    # GIT_SHA est écrit dans l'image au moment du build (voir Dockerfile) ; "dev" hors conteneur.
+    return {"sha": os.getenv("GIT_SHA", "dev")}
 
 
 @app.get("/hello/{name}")

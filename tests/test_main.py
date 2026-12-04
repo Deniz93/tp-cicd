@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from app.main import GIT_SHA, app
+from app.main import app
 
 client = TestClient(app)
 
@@ -13,10 +13,12 @@ def test_health():
     assert reponse.json() == {"status": "ok"}
 
 
-def test_version_renvoie_le_sha():
+def test_version_renvoie_le_sha(monkeypatch):
+    # On fixe la variable d'environnement, comme le fait le Dockerfile au build.
+    monkeypatch.setenv("GIT_SHA", "abc123")
     reponse = client.get("/version")
     assert reponse.status_code == 200
-    assert reponse.json() == {"sha": GIT_SHA}
+    assert reponse.json() == {"sha": "abc123"}
 
 
 def test_hello():

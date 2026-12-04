@@ -5,9 +5,12 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Jamais de secrets dans Git
+# Filet de sécurité contre les secrets commités par mégarde.
+# Une clé SSH se génère et se garde hors du dépôt (dans ~/.ssh), pas ici.
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+id_*
+known_hosts*

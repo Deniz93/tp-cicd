@@ -1,13 +1,20 @@
-# Tout ce qui n'a rien à faire dans l'image
+# Tout ce qui n'a rien à faire dans l'image.
+# Attention : contrairement à .gitignore, un motif ne vaut ici qu'à la racine du dépôt.
+# Pour viser aussi les sous-dossiers, il faut le préfixe **/
 .git
 .github
 .venv
-__pycache__
-*.pyc
 .pytest_cache
 .ruff_cache
-.env
-.env.*
 docs
 tests
 deploy
+**/__pycache__
+**/*.pyc
+
+# Jamais de secrets dans l'image, quel que soit le dossier
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/id_*
