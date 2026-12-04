@@ -8,14 +8,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Les dépendances d'abord : cette couche reste en cache tant que requirements.txt ne change pas.
+# --root-user-action=ignore : dans une image, installer en root est normal (pas d'avertissement).
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
 
 # Le code ensuite : c'est lui qui change le plus souvent.
 COPY app/ app/
 
 # Utilisateur sans privilèges : l'application ne tourne jamais en root.
-RUN useradd --system --uid 10001 --no-create-home appuser
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser
 USER 10001
 
 # SHA du commit, fourni au build (--build-arg GIT_SHA=...) et renvoyé par /version.
