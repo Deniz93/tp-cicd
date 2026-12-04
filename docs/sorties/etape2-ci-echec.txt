@@ -1,0 +1,39 @@
+$ gh run list --limit 4
+completed	failure	Étape 2 (4/5) : bug volontaire dans le calcul du TTC	pipeline	main	push	47415192132	15s	2026-12-04T20:06:36Z
+completed	success	Étape 2 (3/5) : CI, cache des dépendances	pipeline	main	push	47415087440	15s	2026-12-04T20:06:00Z
+completed	success	Étape 2 (2/5) : CI, ajout du lint	pipeline	main	push	47414982167	30s	2026-12-04T20:05:24Z
+completed	success	Étape 2 (1/5) : CI, les tests seuls	pipeline	main	push	47414813945	28s	2026-12-04T20:04:27Z
+$ gh run view 47415192132
+
+X main pipeline · 47415192132
+Triggered via push less than a minute ago
+
+JOBS
+X tests in 12s (ID 145328911964)
+  ✓ Set up job
+  ✓ Récupérer le code
+  ✓ Installer Python
+  ✓ Installer les dépendances
+  ✓ Vérifier le style (lint)
+  X Lancer les tests
+  - Post Installer Python
+  ✓ Post Récupérer le code
+  ✓ Complete job
+
+ANNOTATIONS
+X Process completed with exit code 1.
+tests: .github#47
+
+
+To see what failed, try: gh run view 47415192132 --log-failed
+View this run on GitHub: https://github.com/<identifiant-github>/tp-cicd/actions/runs/47415192132
+$ gh run view 47415192132 --log-failed | grep -E 'FAILED|assert|passed|failed' | cut -f3-
+2026-12-04T20:06:49.6246248Z tests/test_main.py::test_ttc_taux_normal FAILED                          [ 66%]
+2026-12-04T20:06:49.6304499Z tests/test_main.py::test_ttc_taux_reduit FAILED                          [ 83%]
+2026-12-04T20:06:49.6687708Z >       assert client.get("/ttc", params={"ht": 100}).json()["ttc"] == 120.0
+2026-12-04T20:06:49.6688747Z E       assert 2100.0 == 120.0
+2026-12-04T20:06:49.6692278Z >       assert client.get("/ttc", params={"ht": 100, "taux": 5.5}).json()["ttc"] == 105.5
+2026-12-04T20:06:49.6693256Z E       assert 650.0 == 105.5
+2026-12-04T20:06:49.6696248Z FAILED tests/test_main.py::test_ttc_taux_normal - assert 2100.0 == 120.0
+2026-12-04T20:06:49.6697082Z FAILED tests/test_main.py::test_ttc_taux_reduit - assert 650.0 == 105.5
+2026-12-04T20:06:49.6697934Z ========================= 2 failed, 4 passed in 0.32s ==========================

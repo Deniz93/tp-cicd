@@ -512,3 +512,218 @@ un état commité du dépôt (`git log --oneline` les liste) :
 
 Les captures `04` et `05` ont été refaites après le commit `d1745bf` : c'est son SHA que
 renvoie `/version`.
+
+---
+
+## Étape 2 — La CI : tests, lint, cache
+
+**But.** À chaque push, GitHub refait tout seul ce qu'on a fait à la main à l'étape 1 :
+installer, vérifier le style, tester. Si quelque chose casse, on le sait dans la minute, et
+la suite du pipeline (construire, déployer) ne se fera pas.
+
+### 2.0 Publier le dépôt
+
+```bash
+# poste (Windows)
+git push -u origin main     # premier envoi ; ensuite un simple "git push" suffit
+```
+
+### 2.1 Premier workflow : les tests seuls
+
+Un *workflow* est un fichier YAML rangé dans `.github/workflows/`. Première version de
+`.github/workflows/pipeline.yml` :
+
+```yaml
+name: pipeline
+
+# Le workflow se lance à chaque push, sur n'importe quelle branche.
+on:
+  push:
+
+# Par défaut, le jeton du workflow n'a aucun droit : chaque job demande ce qu'il lui faut.
+permissions: {}
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # lire le dépôt, rien de plus
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # ne pas laisser le jeton dans le dossier de travail
+
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Installer les dépendances
+        run: pip install -r requirements-dev.txt
+
+      - name: Lancer les tests
+        run: pytest -v
+```
+
+Ligne par ligne :
+
+| Ligne | Explication |
+|---|---|
+| `name: pipeline` | Nom affiché dans l'onglet *Actions*. |
+| `on:` / `push:` | Le déclencheur. Sans filtre : chaque push, sur toutes les branches. |
+| `permissions: {}` | À chaque exécution, GitHub fournit au workflow un jeton temporaire (`GITHUB_TOKEN`). Cette ligne lui retire **tous** ses droits par défaut ; chaque job redemande ensuite le strict nécessaire. |
+| `jobs:` / `tests:` | Un *job* est une suite d'étapes exécutées sur une machine neuve, détruite à la fin. Ici un seul job, nommé `tests`. |
+| `runs-on: ubuntu-24.04` | La machine fournie par GitHub. On nomme une version précise plutôt que `ubuntu-latest`, qui change sans prévenir. |
+| `permissions:` / `contents: read` | Ce job a le droit de lire le dépôt, et rien d'autre. |
+| `steps:` | Les étapes, exécutées dans l'ordre ; la première qui échoue arrête le job. |
+| `uses: actions/checkout@3d3c... # v7.0.1` | Une *action* est un programme réutilisable publié sur GitHub. Celle-ci copie le dépôt sur la machine. Elle est **épinglée par SHA** (voir plus bas) ; le commentaire rappelle la version. |
+| `persist-credentials: false` | Par défaut, `checkout` laisse le jeton dans la configuration git du dossier. On le refuse : aucune étape n'a besoin de repousser du code. |
+| `uses: actions/setup-python@6d4f... # v7.1.0` | Installe Python. |
+| `python-version: "3.13"` | Entre guillemets : sans eux, YAML lirait un nombre (`3.10` deviendrait `3.1`). |
+| `run: pip install -r requirements-dev.txt` | `run` exécute une commande shell : la même qu'à l'étape 1. |
+| `run: pytest -v` | Les tests. Un code de sortie différent de 0 fait échouer l'étape, donc le job. |
+
+**Pourquoi épingler une action par son SHA ?** `actions/checkout@v7` désigne une étiquette,
+et une étiquette peut être déplacée vers un autre code, y compris malveillant, par
+quiconque prend le contrôle du dépôt de l'action. Un SHA de commit, lui, désigne un contenu
+qui ne peut pas changer. Pour l'obtenir, puis vérifier que c'est bien un commit
+([`sorties/etape2-epinglage.txt`](sorties/etape2-epinglage.txt)) :
+
+```bash
+# poste (Windows)
+git ls-remote --tags https://github.com/actions/checkout 'v7.0.1*'
+gh api repos/actions/checkout/git/commits/3d3c42e5aac5ba805825da76410c181273ba90b1 --jq .sha
+```
+
+```
+3d3c42e5aac5ba805825da76410c181273ba90b1	refs/tags/v7.0.1
+3d3c42e5aac5ba805825da76410c181273ba90b1
+```
+
+Si `git ls-remote` affiche aussi une ligne finissant par `^{}`, c'est **celle-là** qu'il faut
+prendre : l'autre est le SHA de l'étiquette elle-même, pas celui du commit.
+
+Envoi et suivi :
+
+```bash
+# poste (Windows)
+git add -A
+git commit -m "Étape 2 (1/5) : CI, les tests seuls"
+git push
+gh run watch           # suit l'exécution en cours jusqu'à la fin
+gh run list --limit 5  # les dernières exécutions
+```
+
+Résultat : exécution réussie en 28 secondes.
+
+### 2.2 Ajout du lint
+
+Une étape de plus, **avant** les tests (elle est plus rapide : autant échouer tôt) :
+
+```yaml
+      - name: Vérifier le style (lint)
+        run: ruff check .
+```
+
+### 2.3 Ajout du cache
+
+Deux lignes dans l'étape `Installer Python` :
+
+```yaml
+        with:
+          python-version: "3.13"
+          cache: pip # garde les paquets téléchargés d'une exécution à l'autre
+          cache-dependency-path: requirements*.txt # le cache est refait si l'un de ces fichiers change
+```
+
+La machine étant neuve à chaque fois, `pip` retélécharge tout. Avec `cache: pip`, les
+paquets téléchargés sont mis de côté à la fin d'une exécution et restaurés au début de la
+suivante, tant que les fichiers `requirements*.txt` n'ont pas changé. On le voit dans les
+logs ([`sorties/etape2-ci-corrige.txt`](sorties/etape2-ci-corrige.txt)) :
+
+```
+# première exécution avec le cache activé
+pip cache is not found
+Cache saved with the key: setup-python-Linux-x64-24.04-Ubuntu-python-3.13.18-pip-93db...
+# exécution suivante
+Cache hit for: setup-python-Linux-x64-24.04-Ubuntu-python-3.13.18-pip-93db...
+Cache restored successfully
+```
+
+Durée mesurée de l'étape `Installer les dépendances` sur quatre exécutions : 11 s sans
+cache, puis 5 s, 5 s et 4 s. Sur une application aussi petite le gain se compte en secondes, et la
+deuxième mesure (5 s alors que le cache n'existait pas encore) montre qu'il se confond avec
+les variations d'une exécution à l'autre. Le mécanisme prend tout son sens avec des
+dépendances lourdes.
+
+### 2.4 Un échec volontaire : la CI bloque
+
+On introduit exprès un bug dans le calcul du TTC (oubli de la division par 100) :
+
+```diff
+-    return {"ht": ht, "taux": taux, "ttc": round(ht * (1 + taux / 100), 2)}
++    return {"ht": ht, "taux": taux, "ttc": round(ht * (1 + taux), 2)}
+```
+
+```bash
+# poste (Windows)
+git commit -am "Étape 2 (4/5) : bug volontaire dans le calcul du TTC"
+git push
+gh run watch --exit-status ; echo "code de sortie : $?"     # 1 : l'exécution a échoué
+gh run view <numéro> --log-failed                           # seulement les logs de l'étape en échec
+```
+
+L'exécution passe au rouge (captures `07`, `08`, `09`,
+[`sorties/etape2-ci-echec.txt`](sorties/etape2-ci-echec.txt)) :
+
+```
+✓ Vérifier le style (lint)
+X Lancer les tests
+...
+E       assert 2100.0 == 120.0
+FAILED tests/test_main.py::test_ttc_taux_normal - assert 2100.0 == 120.0
+FAILED tests/test_main.py::test_ttc_taux_reduit - assert 650.0 == 105.5
+========================= 2 failed, 4 passed in 0.32s ==========================
+```
+
+Le lint n'a rien vu (le code est bien écrit, il est seulement faux) : ce sont les tests qui
+attrapent l'erreur. 100 € hors taxes à 20 % donnaient 2100 € TTC.
+
+### 2.5 La correction, sans réécrire l'historique
+
+```bash
+# poste (Windows)
+git revert --no-edit HEAD     # crée un NOUVEAU commit qui annule le précédent
+git push
+```
+
+`git revert` ne supprime rien : le commit fautif reste dans l'historique, suivi de celui qui
+le défait. C'est la bonne façon d'annuler un commit déjà poussé (au contraire de
+`git reset` suivi d'un `git push --force`, qui réécrit l'historique des autres).
+L'exécution suivante repasse au vert (capture `07`).
+
+### Vérifier
+
+| Vérification | Attendu |
+|---|---|
+| `gh run list --limit 5` | cinq exécutions : trois réussies, une en échec, une réussie |
+| Onglet *Actions* du dépôt | la même chose, avec une croix rouge sur le commit du bug |
+| Logs de l'exécution en échec | `assert 2100.0 == 120.0` |
+| Logs de la dernière exécution | `Cache restored successfully`, puis `6 passed` |
+
+### Erreurs rencontrées
+
+Aucune erreur imprévue à cette étape : les cinq exécutions ont donné le résultat attendu
+(l'échec de la quatrième est volontaire).
+
+### Commits
+
+| Commit | Message |
+|---|---|
+| `ab5cae9` | Étape 2 (1/5) : CI, les tests seuls |
+| `66aead9` | Étape 2 (2/5) : CI, ajout du lint |
+| `c5d0553` | Étape 2 (3/5) : CI, cache des dépendances |
+| `2cdc9f4` | Étape 2 (4/5) : bug volontaire dans le calcul du TTC |
+| `68a87e2` | Étape 2 (5/5) : correction du bug (git revert) |
+| le suivant | Étape 2 : journal et captures |

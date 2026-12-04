@@ -1,0 +1,12 @@
+$ gh run list --limit 5
+completed	success	Étape 2 (5/5) : correction du bug (git revert)	pipeline	main	push	47415324113	25s	2026-12-04T20:07:22Z
+completed	failure	Étape 2 (4/5) : bug volontaire dans le calcul du TTC	pipeline	main	push	47415192132	15s	2026-12-04T20:06:36Z
+completed	success	Étape 2 (3/5) : CI, cache des dépendances	pipeline	main	push	47415087440	15s	2026-12-04T20:06:00Z
+completed	success	Étape 2 (2/5) : CI, ajout du lint	pipeline	main	push	47414982167	30s	2026-12-04T20:05:24Z
+completed	success	Étape 2 (1/5) : CI, les tests seuls	pipeline	main	push	47414813945	28s	2026-12-04T20:04:27Z
+$ gh run view 47415087440 --log | grep -E 'pip cache is not found|Cache saved|Cache hit for|Cache restored successfully' | cut -f3- | cut -c30-
+pip cache is not found
+Cache saved with the key: setup-python-Linux-x64-24.04-Ubuntu-python-3.13.18-pip-93dba7cf4e69210f2e5efcdc5ada64e8d08ebffde19dcf967465fd0935405b3f
+$ gh run view 47415324113 --log | grep -E 'pip cache is not found|Cache saved|Cache hit for|Cache restored successfully' | cut -f3- | cut -c30-
+Cache hit for: setup-python-Linux-x64-24.04-Ubuntu-python-3.13.18-pip-93dba7cf4e69210f2e5efcdc5ada64e8d08ebffde19dcf967465fd0935405b3f
+Cache restored successfully
