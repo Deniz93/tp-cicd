@@ -33,4 +33,4 @@ def ttc(
     taux: Annotated[float, Query(ge=0, le=100, description="Taux de TVA en %")] = 20,
 ) -> dict[str, float]:
     """Route métier 2 : calcule un prix TTC à partir d'un prix HT."""
-    return {"ht": ht, "taux": taux, "ttc": round(ht * (1 + taux), 2)}
+    return {"ht": ht, "taux": taux, "ttc": round(ht * (1 + taux / 100), 2)}
