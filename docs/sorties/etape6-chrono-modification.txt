@@ -1,0 +1,5 @@
+$ # serveur : chronomètre lancé juste avant le push, arrêté quand /version annonce 10a9d448bd315162bd9632482f153033e3a3a824
+$ t0=$(date +%s); echo debut $(date -u +%T); for i in $(seq 1 240); do v=$(curl -s -m 2 127.0.0.1:8000/version); case "$v" in *10a9d448bd315162bd9632482f153033e3a3a824*) echo "fin $(date -u +%T) : /version annonce le nouveau SHA apres $(( $(date +%s) - t0 )) s"; curl -s 127.0.0.1:8000/hello/Ada; echo; exit 0;; esac; sleep 1; done
+debut 21:00:25
+fin 21:01:44 : /version annonce le nouveau SHA apres 79 s
+{"message":"Bienvenue, Ada !"}

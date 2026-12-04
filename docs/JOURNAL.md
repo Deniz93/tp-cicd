@@ -1441,3 +1441,123 @@ arrêté, et le test refait sur un autre port.
 |---|---|
 | `18986c8` | Étape 5 (1/2) : déploiement automatique par SSH |
 | le suivant | Étape 5 (2/2) : journal et captures |
+
+---
+
+## Étape 6 — Les preuves : une modification en production, puis un retour arrière
+
+**But.** Montrer de bout en bout qu'une modification poussée arrive en production toute
+seule, mesurer combien de temps cela prend, puis revenir à la version précédente.
+
+### 6.1 La modification
+
+Un changement visible : le message de `/hello` passe de « Bonjour » à « Bienvenue ». Le test
+de cette route est mis à jour dans le même commit (sinon la CI bloquerait, comme à
+l'étape 2).
+
+```diff
+-    return {"message": f"Bonjour, {name} !"}
++    return {"message": f"Bienvenue, {name} !"}
+```
+
+```bash
+# poste
+ruff check . && pytest -q                     # avant de pousser : 6 passed
+# poste (Windows)
+git commit -am "Étape 6 : modification visible (message de /hello)"
+```
+
+### 6.2 Mesurer la durée totale
+
+Le chronomètre tourne **sur le serveur** : il démarre juste avant le push et s'arrête dès
+que `/version` annonce le SHA du nouveau commit. On mesure ainsi tout le trajet (GitHub,
+tests, image, déploiement), tel que le voit l'utilisateur.
+
+```bash
+# serveur (dans un terminal), avec <nouveau-sha> = git rev-parse HEAD sur le poste
+t0=$(date +%s); for i in $(seq 1 240); do
+  case "$(curl -s -m 2 127.0.0.1:8000/version)" in *<nouveau-sha>*)
+    echo "nouveau SHA en service après $(( $(date +%s) - t0 )) s"; break;; esac
+  sleep 1
+done
+```
+
+```bash
+# poste (Windows), dans un autre terminal, quelques secondes après
+git push
+```
+
+Sorties : [`sorties/etape6-chrono-modification.txt`](sorties/etape6-chrono-modification.txt)
+(capture `18`).
+
+```
+debut 21:00:25
+fin 21:01:44 : /version annonce le nouveau SHA apres 79 s
+{"message":"Bienvenue, Ada !"}
+```
+
+**79 secondes**, dont environ 4 avant le push. Le détail, vu par GitHub : 83 secondes
+d'exécution pour les trois jobs (`tests` 16 s, `image` 35 s, `deploy` 23 s), attente de la
+machine comprise.
+
+### 6.3 Le retour arrière
+
+On remet en service l'image du commit précédent (`aa9033e`), déjà publiée sur
+GHCR : pas de nouveau build, seulement un redéploiement.
+
+```bash
+# poste (Windows)
+git log --oneline -2                  # le SHA du commit précédent
+gh workflow run retour-arriere.yml --ref main -f sha=aa9033e24c557f25ba9243ce97eb102d7794cb66
+gh run watch
+```
+
+(Ou, dans l'onglet *Actions* : **retour-arriere** → **Run workflow**, coller le SHA.)
+
+Même chronomètre côté serveur, arrêté quand `/version` annonce l'ancien SHA
+([`sorties/etape6-chrono-retour.txt`](sorties/etape6-chrono-retour.txt), captures `18` et `19`) :
+
+```
+debut 21:02:00
+fin 21:02:20 : /version annonce l'ancien SHA apres 20 s
+{"message":"Bonjour, Ada !"}
+```
+
+Côté GitHub ([`sorties/18-modification-et-retour.txt`](sorties/18-modification-et-retour.txt)) :
+
+```
+Déploiement de aa9033e24c557f25ba9243ce97eb102d7794cb66 (version en place : 10a9d448bd315162bd9632482f153033e3a3a824)
+OK : /health répond et /version annonce aa9033e24c557f25ba9243ce97eb102d7794cb66 (essai 2)
+```
+
+**20 secondes**, contre 79 pour un déploiement complet : l'image existe déjà, il n'y a ni
+tests ni build. C'est l'intérêt d'étiqueter chaque image par son SHA et de les garder.
+
+**Attention, ce n'est pas un `git revert`.** Le retour arrière change ce qui tourne, pas le
+code : `main` contient toujours la modification. Le prochain push sur `main` la
+redéploiera. Pour l'abandonner pour de bon, il faut aussi annuler le commit
+(`git revert`, comme à l'étape 2). Ici, on la garde : le push du journal qui suit la remet
+en production, ce qui est voulu.
+
+### Vérifier
+
+| Vérification | Attendu |
+|---|---|
+| Après le push : `curl .../hello/Ada` sur le serveur | `Bienvenue, Ada !` |
+| Après le retour arrière : `curl .../version` | le SHA précédent |
+| `cat /opt/tp-cicd/.env` | `TAG=` le SHA précédent |
+| `gh run list` | une exécution `retour-arriere` réussie, déclenchée par `workflow_dispatch` |
+
+### Erreurs rencontrées
+
+**Coupure réseau au premier essai.** Le premier `git push` a échoué
+(`Could not resolve host: github.com`) et le chronomètre n'a pas pu joindre le serveur :
+le poste avait perdu sa connexion. Rien n'avait été envoyé ; les deux ont été relancés une
+fois la connexion revenue. Les durées ci-dessus sont celles du second essai.
+
+### Commits
+
+| Commit | Message |
+|---|---|
+| `10a9d44` | Étape 6 : modification visible (message de /hello) |
+| le suivant | Étape 6 : journal et captures (redéploie la modification) |

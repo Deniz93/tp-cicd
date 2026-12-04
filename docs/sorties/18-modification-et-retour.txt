@@ -1,0 +1,18 @@
+$ gh run list --limit 3
+completed	success	retour-arriere	retour-arriere	main	workflow_dispatch	47424559532	20s	2026-12-04T21:02:04Z
+completed	success	Étape 6 : modification visible (message de /hello)	pipeline	main	push	47424269410	1m23s	2026-12-04T21:00:24Z
+completed	success	Étape 5 (2/2) : journal et captures	pipeline	main	push	47423605593	1m34s	2026-12-04T20:56:16Z
+$ gh run view 47424269410 --json createdAt,updatedAt --jq '"durée de l exécution du pipeline : \(((.updatedAt|fromdate)-(.createdAt|fromdate))) s"'
+durée de l exécution du pipeline : 83 s
+$ cat docs/sorties/etape6-chrono-modification.txt | tail -3
+debut 21:00:25
+fin 21:01:44 : /version annonce le nouveau SHA apres 79 s
+{"message":"Bienvenue, Ada !"}
+$ cat docs/sorties/etape6-chrono-retour.txt | tail -3
+debut 21:02:00
+fin 21:02:20 : /version annonce l'ancien SHA apres 20 s
+{"message":"Bonjour, Ada !"}
+$ ssh -n -i ~/.ssh/<cle-admin> -p <port-ssh> <utilisateur>@<IP_VPS> 'curl -s 127.0.0.1:8000/version; echo; cat /opt/tp-cicd/.env'
+{"sha":"aa9033e24c557f25ba9243ce97eb102d7794cb66"}
+IMAGE=ghcr.io/<identifiant-github>/tp-cicd
+TAG=aa9033e24c557f25ba9243ce97eb102d7794cb66
