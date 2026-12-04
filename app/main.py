@@ -24,7 +24,7 @@ def version() -> dict[str, str]:
 @app.get("/hello/{name}")
 def hello(name: str) -> dict[str, str]:
     """Route métier 1 : un message de bienvenue."""
-    return {"message": f"Bonjour, {name} !"}
+    return {"message": f"Bienvenue, {name} !"}
 
 
 @app.get("/ttc")

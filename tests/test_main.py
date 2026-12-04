@@ -22,7 +22,7 @@ def test_version_renvoie_le_sha(monkeypatch):
 
 
 def test_hello():
-    assert client.get("/hello/Ada").json() == {"message": "Bonjour, Ada !"}
+    assert client.get("/hello/Ada").json() == {"message": "Bienvenue, Ada !"}
 
 
 def test_ttc_taux_normal():
