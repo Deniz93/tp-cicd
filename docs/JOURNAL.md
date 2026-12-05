@@ -1638,3 +1638,150 @@ fois la connexion revenue. Les durées ci-dessus sont celles du second essai.
 | `01ef4d3` | Étape 6 : journal et captures (redéploie la modification) |
 | `69ce287` | Étape 6 (bis) : erreur volontaire, l'application écoute sur 8080 au lieu de 8000 |
 | le suivant | Étape 6 (bis) : annulation de l'erreur volontaire (git revert), avec ce journal |
+
+---
+
+## Étape 7 — Annexe : élèves sur une VM sans adresse publique
+
+**But.** Un élève qui déploie sur une machine virtuelle de l'école ou de son poste n'a pas
+d'adresse publique : les runners de GitHub, qui viennent d'Internet, ne peuvent pas s'y
+connecter. La solution est d'inverser le sens : un **runner auto-hébergé**, installé sur
+une machine du même réseau que la cible, va chercher le travail chez GitHub (connexion
+sortante) puis déploie en local. Cette étape le teste sur une branche à part,
+`variante-vm`, puis remet tout en l'état. La procédure complète, rédigée pour l'élève, est
+dans [`VARIANTE-VM.md`](VARIANTE-VM.md).
+
+Ici, le runner a été installé dans la Debian du poste (WSL), qui joue la « VM de l'élève »,
+et il a déployé sur le serveur habituel, avec la même clé bridée.
+
+### 7.1 Préparer la machine du runner
+
+```bash
+# poste (Debian), en root
+useradd --create-home --shell /bin/bash runner     # compte dédié, sans mot de passe
+su - runner -c 'mkdir actions-runner && cd actions-runner \
+  && curl -fsSL -o runner.tar.gz https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-linux-x64-2.338.2.tar.gz \
+  && echo "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40  runner.tar.gz" | sha256sum -c - \
+  && tar xzf runner.tar.gz && rm runner.tar.gz'
+/home/runner/actions-runner/bin/installdependencies.sh
+```
+
+Sortie : [`sorties/etape7-installation-runner.txt`](sorties/etape7-installation-runner.txt)
+(`runner.tar.gz: OK`).
+
+- Le compte `runner` n'a **ni mot de passe, ni `sudo`, ni groupe `docker`** : le job de
+  déploiement ne fait qu'un `ssh`, il n'a besoin de rien d'autre.
+- L'empreinte SHA-256 vient des notes de version officielles du runner ; on vérifie
+  l'archive **avant** de l'ouvrir.
+
+### 7.2 L'enregistrer sur le dépôt
+
+```bash
+# poste (Windows) : un jeton d'enregistrement, valable une heure
+gh api -X POST repos/<identifiant-github>/tp-cicd/actions/runners/registration-token --jq .token
+# poste (Debian), sous le compte runner
+cd ~/actions-runner
+./config.sh --unattended --url https://github.com/<identifiant-github>/tp-cicd --token <jeton> --name vm-eleve --labels tp-cicd-vm
+./run.sh                # le runner se met en ligne et attend du travail
+```
+
+Sortie : [`sorties/etape7-enregistrement-et-retrait.txt`](sorties/etape7-enregistrement-et-retrait.txt).
+Le runner apparaît dans **Settings → Actions → Runners** avec les étiquettes
+`self-hosted, Linux, X64, tp-cicd-vm` (capture `25`). Le jeton n'a jamais été affiché :
+il a été passé au script par un fichier temporaire, supprimé aussitôt.
+
+### 7.3 Le job `deploy` de la variante (branche `variante-vm`)
+
+Par rapport à `main`, seul le job `deploy` change :
+
+```yaml
+  deploy:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, tp-cicd-vm]
+    ...
+      - name: Effacer la clé de la machine
+        if: always() # même si le déploiement a échoué
+        run: rm -f ~/.ssh/deploy_key
+```
+
+| Ligne | Explication |
+|---|---|
+| `if: github.event_name == 'push' && ...main` | Le job ne tourne que pour un **push sur `main`** : jamais pour une pull request, une autre branche, une étiquette, une relance manuelle. C'est la protection principale du runner (voir [`VARIANTE-VM.md`](VARIANTE-VM.md)). |
+| `runs-on: [self-hosted, tp-cicd-vm]` | Le job est confié à un runner qui porte **les deux** étiquettes, donc au nôtre, et à lui seul. |
+| `Effacer la clé de la machine` | Contrairement à une machine GitHub, détruite après chaque job, le runner auto-hébergé **garde ses fichiers**. On efface la clé privée à la fin, même en cas d'échec (`if: always()`). |
+
+Les deux autres jobs (`tests`, `image`) restent sur les machines de GitHub. Le workflow
+`retour-arriere.yml` n'a pas été modifié sur la branche.
+
+### 7.4 Le test
+
+Trois pushs sur la branche ([`sorties/etape7-executions-branche.txt`](sorties/etape7-executions-branche.txt)) :
+
+| Commit | Ce qu'il fait | Résultat |
+|---|---|---|
+| `1b01360` | la variante, telle quelle | `tests` réussi, `image` et `deploy` **sautés** : un push sur une autre branche ne déploie pas |
+| `9a2e96b` | **temporaire** : autorise aussi la branche `variante-vm`, pour exécuter le job une fois | `deploy` exécuté **par `vm-eleve`**, réussi (captures `23`, `24`) |
+| `da09f29` | retire l'autorisation temporaire (`git revert`) | de nouveau `image` et `deploy` sautés |
+
+```
+deploy -> runner vm-eleve
+Déploiement de 9a2e96b4d5008c38e059812fa2008cadf7f04491 (version en place : d77db6c3edbc8229d4bf1ef890aec6799b706bd9)
+OK : /health répond et /version annonce 9a2e96b4d5008c38e059812fa2008cadf7f04491 (essai 2)
+```
+
+Ce que le job a laissé sur la machine du runner : la clé privée a bien été effacée ; il
+restait `~/.ssh/known_hosts` (la clé **publique** du serveur, non secrète) et le dossier
+de travail `_work` (36 Ko), supprimés ensuite avec le compte.
+
+### 7.5 Tout remettre en l'état
+
+```bash
+# poste (Debian) : arrêter run.sh (Ctrl+C), puis, sous le compte runner
+./config.sh remove --token <jeton de retrait>      # gh api -X POST .../actions/runners/remove-token --jq .token
+# en root
+pkill -9 -u runner; userdel -r runner
+id runner; ls -d /home/runner                      # « no such user », « No such file »
+# poste (Windows)
+gh api repos/<identifiant-github>/tp-cicd/actions/runners --jq .total_count    # 0
+```
+
+Le runner n'a été en ligne que pendant le test (une dizaine de minutes).
+
+### Vérifier
+
+| Vérification | Attendu |
+|---|---|
+| Push sur une branche autre que `main` | `deploy` sauté |
+| Job `deploy` de l'exécution temporaire | `runner vm-eleve`, réussi |
+| Après le retrait | 0 runner sur le dépôt, plus de compte `runner` sur la machine |
+
+### Erreurs rencontrées
+
+**1. Un workflow invalide poussé sans attendre le lint.** Le premier commit de la branche
+(`10afdab`) contenait deux lignes mal écrites : en générant le fichier par un script, les
+`\n` et `\r` de `printf '%s\n'` et `tr -d '\r'` ont été remplacés par de vrais caractères
+de fin de ligne. `actionlint` l'avait signalé :
+
+```
+.github/workflows/pipeline.yml:120:0: could not parse as YAML: yaml: line 120: could not find expected ':' [syntax-check]
+```
+
+mais le commit et le push sont partis dans la même commande, sans attendre ce résultat :
+l'exécution a échoué (fichier illisible par GitHub). Correction au commit suivant
+(`1b01360`), en recopiant les lignes depuis `main`. Leçon : **le lint doit bloquer le
+commit**, pas seulement s'afficher. Ici, une simple condition (`actionlint && git commit`)
+aurait suffi.
+
+**2. Le jeton d'enregistrement n'arrivait pas au script.** Passé par un tube (`|`) entre
+Windows et la Debian, il arrivait vide (`Invalid configuration provided for token`). Il a
+été passé par un fichier temporaire, supprimé juste après.
+
+**3. `userdel` refusé au premier essai** : des processus du runner tournaient encore
+(`user runner is currently used by process 463`). Arrêtés avec `pkill -9 -u runner`, puis
+suppression réussie.
+
+### Commits
+
+Sur la branche `variante-vm` : `10afdab`, `1b01360`, `9a2e96b`, `da09f29` (voir 7.4). Sur
+`main` : le commit suivant, « Étape 7 : journal, INFRA.md, VARIANTE-VM.md ».

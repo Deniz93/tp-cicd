@@ -1,0 +1,19 @@
+$ gh run view 47427353584 --json displayTitle,jobs --jq '.displayTitle, (.jobs[]|"  \(.name): \(.conclusion)")'
+Étape 7 (2/4) : correction du workflow de la variante
+  tests: success
+  image: skipped
+  deploy: skipped
+$ gh run view 47427485818 --json displayTitle,jobs --jq '.displayTitle, (.jobs[]|"  \(.name): \(.conclusion)")'
+Étape 7 (3/4) : TEMPORAIRE, déploiement autorisé depuis la branche va…
+  tests: success
+  image: success
+  deploy: success
+$ gh api repos/<identifiant-github>/tp-cicd/actions/runs/47427485818/jobs --jq '.jobs[]|"  \(.name) -> runner \(.runner_name)"'
+  tests -> runner GitHub Actions 1000000040
+  image -> runner GitHub Actions 1000000041
+  deploy -> runner vm-eleve
+$ gh run view 47428076852 --json displayTitle,jobs --jq '.displayTitle, (.jobs[]|"  \(.name): \(.conclusion)")'
+Étape 7 (4/4) : retrait de l'autorisation temporaire (git revert)
+  tests: success
+  deploy: skipped
+  image: skipped

@@ -1,0 +1,2 @@
+$ docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color=false; echo "code de sortie d'actionlint : $?"
+code de sortie d'actionlint : 0

@@ -1,0 +1,23 @@
+$ # poste (Debian), sous l'utilisateur runner, jeton obtenu par : gh api -X POST repos/<identifiant-github>/tp-cicd/actions/runners/registration-token --jq .token
+$ ./config.sh --unattended --url https://github.com/<identifiant-github>/tp-cicd --token <jeton> --name vm-eleve --labels tp-cicd-vm --work _work
+√ Connected to GitHub
+√ Runner successfully added
+√ Settings Saved.
+$ gh api repos/<identifiant-github>/tp-cicd/actions/runners --jq '.runners[] | "runner \(.name) | statut \(.status) | etiquettes \([.labels[].name]|join(","))"'
+runner vm-eleve | statut offline | etiquettes self-hosted,Linux,X64,tp-cicd-vm
+$ ./run.sh        # pendant le test seulement
+$ # ... test ...
+$ # arrêt de run.sh, puis retrait, jeton obtenu par : gh api -X POST repos/<identifiant-github>/tp-cicd/actions/runners/remove-token --jq .token
+$ ./config.sh remove --token <jeton>
+√ Removed .credentials
+√ Removed .runner
+$ # en root : suppression de l'utilisateur (un premier essai a échoué : des processus du runner tournaient encore)
+$ userdel -r runner
+userdel: user runner is currently used by process 463
+$ pkill -9 -u runner; userdel -r runner
+$ id runner
+id: ‘runner’: no such user
+$ ls -d /home/runner
+ls: cannot access '/home/runner': No such file or directory
+$ gh api repos/<identifiant-github>/tp-cicd/actions/runners --jq '"runners enregistres sur le depot : \(.total_count)"'
+runners enregistres sur le depot : 0

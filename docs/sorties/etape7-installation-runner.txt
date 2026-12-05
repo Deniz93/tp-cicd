@@ -1,0 +1,17 @@
+$ # poste (Debian), en root : utilisateur dédié, téléchargement vérifié, dépendances
+$ useradd --create-home --shell /bin/bash runner && passwd -S runner && id runner
+$ su - runner -c "mkdir actions-runner && cd actions-runner && curl -fsSL -o runner.tar.gz https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-linux-x64-2.338.2.tar.gz && echo \"<sha256 publié>  runner.tar.gz\" | sha256sum -c - && tar xzf runner.tar.gz && rm runner.tar.gz && ls | head -12"
+$ /home/runner/actions-runner/bin/installdependencies.sh | tail -2
+compte runner : mot de passe verrouille
+uid=1001(runner) gid=1001(runner) groups=1001(runner)
+runner.tar.gz: OK
+bin
+config.sh
+env.sh
+externals
+run-helper.cmd.template
+run-helper.sh.template
+run.sh
+safe_sleep.sh
+ Finish Install Dependencies
+-----------------------------
